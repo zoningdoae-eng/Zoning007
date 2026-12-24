@@ -1,0 +1,181 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-sans: "IBM Plex Sans Thai", sans-serif;
+    --font-display: "Prompt", "IBM Plex Sans Thai", sans-serif;
+    --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+
+    /* DOAE Green Institutional Theme */
+    --doae-forest-dark: #124E2A;
+    --doae-forest-mid: #15532E;
+    --doae-forest-light: #226A3B;
+    --doae-active-green: #459E51;
+    --doae-leaf-green: #347638;
+    --doae-primary-text: #183526;
+    --doae-body-text: #334155;
+    --doae-muted-text: #52606D;
+    --doae-cyan-teal: #56C1AF;
+    --doae-lime: #88C588;
+    --doae-gold: #B07C3C;
+    --doae-yellow: #F4D55E;
+    --doae-orange: #EA580C;
+    --doae-red: #DC2626;
+    --doae-canvas: #F5F7F6;
+    --doae-border: #E2E8E4;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    background-color: var(--doae-canvas);
+    color: var(--doae-body-text);
+  }
+
+  h1, h2, h3, h4 {
+    font-family: var(--font-display);
+  }
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.doae-card {
+  background-color: #ffffff;
+  border: 1px solid #E2E8E4;
+  border-radius: 1rem;
+  box-shadow: 0 1px 3px rgba(18, 78, 42, 0.05);
+}
+
+.doae-logo-blend {
+  mask-image: radial-gradient(ellipse 92% 88% at center, #000 62%, transparent 100%);
+  -webkit-mask-image: radial-gradient(ellipse 92% 88% at center, #000 62%, transparent 100%);
+}
+
+/* Custom subtle horizontal scrollbar for mobile tab strip */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Custom Leaflet MarkerCluster palette aligned with DOAE Green/Gold/Orange */
+.marker-cluster-small {
+  background-color: rgba(86, 193, 175, 0.42);
+}
+.marker-cluster-small div {
+  background-color: #347638;
+  color: #ffffff;
+  font-family: "Prompt", "IBM Plex Mono", sans-serif;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.marker-cluster-medium {
+  background-color: rgba(244, 213, 94, 0.45);
+}
+.marker-cluster-medium div {
+  background-color: #B07C3C;
+  color: #ffffff;
+  font-family: "Prompt", "IBM Plex Mono", sans-serif;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.marker-cluster-large {
+  background-color: rgba(234, 88, 12, 0.35);
+}
+.marker-cluster-large div {
+  background-color: #EA580C;
+  color: #ffffff;
+  font-family: "Prompt", "IBM Plex Mono", sans-serif;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.leaflet-container {
+  font-family: "IBM Plex Sans Thai", sans-serif;
+  z-index: 1;
+}
+
+.leaflet-popup-content-wrapper {
+  border-radius: 12px;
+  border: 1px solid #E2E8E4;
+  box-shadow: 0 10px 25px -5px rgba(18, 78, 42, 0.16);
+}
+
+/* Dedicated A4 Printable Report Styles for KPI 1.2.4 */
+.kpi124-print-only {
+  display: none;
+}
+
+@page {
+  size: A4 portrait;
+  margin: 12mm 12mm 14mm 12mm;
+}
+
+@media print {
+  * {
+    print-color-adjust: exact !important;
+    -webkit-print-color-adjust: exact !important;
+  }
+
+  html,
+  body {
+    background: #ffffff !important;
+    color: #111827 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  [data-print-mode="kpi124"] {
+    background: #ffffff !important;
+    min-height: auto !important;
+    display: block !important;
+  }
+
+  [data-print-mode="kpi124"] > header,
+  [data-print-mode="kpi124"] > footer,
+  [data-print-mode="kpi124"] [aria-label="แถบตัวกรองข้อมูลกลาง"],
+  [data-print-mode="kpi124"] .kpi124-screen-only,
+  [data-print-mode="kpi124"] .kpi124-hide-on-print {
+    display: none !important;
+  }
+
+  [data-print-mode="kpi124"] > main {
+    max-width: none !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  [data-print-mode="kpi124"] .kpi124-print-only {
+    display: block !important;
+    font-family: "Sarabun", "IBM Plex Sans Thai", "Prompt", sans-serif !important;
+    background: #ffffff !important;
+    color: #111827 !important;
+    width: 100% !important;
+  }
+
+  [data-print-mode="kpi124"] .kpi124-print-only h1,
+  [data-print-mode="kpi124"] .kpi124-print-only h2,
+  [data-print-mode="kpi124"] .kpi124-print-only h3 {
+    font-family: "Sarabun", "Prompt", "IBM Plex Sans Thai", sans-serif !important;
+  }
+
+  .kpi124-print-table thead {
+    display: table-header-group;
+  }
+
+  .kpi124-print-table tr,
+  .print-card {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+}
