@@ -23,6 +23,10 @@ interface CustomDateRangeSelectorProps {
   avgPerDayA: number;
   avgPerDayB: number;
   hasUnequalDays: boolean;
+  availableYears?: number[];
+  availableMonthsByYear?: Record<number, number[]>;
+  minDate?: string;
+  maxDate?: string;
   onChange: (next: CustomDateRangeConfig) => void;
   onApplyPresetA: (preset: CustomRangeAPreset) => void;
   onApplyPresetB: (preset: CustomRangeBPreset) => void;
@@ -53,6 +57,10 @@ export function CustomDateRangeSelector({
   avgPerDayA,
   avgPerDayB,
   hasUnequalDays,
+  availableYears,
+  availableMonthsByYear,
+  minDate,
+  maxDate,
   onChange,
   onApplyPresetA,
   onApplyPresetB,
@@ -125,6 +133,10 @@ export function CustomDateRangeSelector({
                   id="custom-start-a"
                   testId="custom-start-a"
                   valueBE={config.startA}
+                  availableYears={availableYears}
+                  availableMonthsByYear={availableMonthsByYear}
+                  minDate={minDate}
+                  maxDate={maxDate}
                   ariaLabel="เลือกวันเริ่มต้นช่วงหลัก A (พ.ศ.)"
                   onChangeBE={(beVal) => handleDateAChangeBE('startA', beVal)}
                 />
@@ -144,6 +156,10 @@ export function CustomDateRangeSelector({
                   id="custom-end-a"
                   testId="custom-end-a"
                   valueBE={config.endA}
+                  availableYears={availableYears}
+                  availableMonthsByYear={availableMonthsByYear}
+                  minDate={minDate}
+                  maxDate={maxDate}
                   ariaLabel="เลือกวันสิ้นสุดช่วงหลัก A (พ.ศ.)"
                   onChangeBE={(beVal) => handleDateAChangeBE('endA', beVal)}
                 />
@@ -255,6 +271,10 @@ export function CustomDateRangeSelector({
                     id="custom-start-b"
                     testId="custom-start-b"
                     valueBE={config.startB}
+                    availableYears={availableYears}
+                    availableMonthsByYear={availableMonthsByYear}
+                    minDate={minDate}
+                    maxDate={maxDate}
                     accent="amber"
                     ariaLabel="เลือกวันเริ่มต้นช่วงเปรียบเทียบ B (พ.ศ.)"
                     onChangeBE={(beVal) => handleDateBChangeBE('startB', beVal)}
@@ -275,6 +295,10 @@ export function CustomDateRangeSelector({
                     id="custom-end-b"
                     testId="custom-end-b"
                     valueBE={config.endB}
+                    availableYears={availableYears}
+                    availableMonthsByYear={availableMonthsByYear}
+                    minDate={minDate}
+                    maxDate={maxDate}
                     accent="amber"
                     ariaLabel="เลือกวันสิ้นสุดช่วงเปรียบเทียบ B (พ.ศ.)"
                     onChangeBE={(beVal) => handleDateBChangeBE('endB', beVal)}

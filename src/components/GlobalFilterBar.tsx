@@ -28,7 +28,7 @@ import {
   resolveGlobalDatePreset,
   type GlobalDatePreset,
 } from '../utils/globalDateRange';
-import { dateCeToBe } from '../utils/top10Analytics';
+import { computeDatasetCalendarAvailability } from '../utils/thaiCalendar';
 import { ThaiDatePicker } from './ThaiDatePicker';
 
 const GLOBAL_DATE_PRESETS: {
@@ -105,6 +105,10 @@ export function GlobalFilterBar({
   }, [filters.startDate, filters.endDate, filters.yearBE, filters.monthBE]);
 
   const dateBounds = useMemo(() => getDatasetDateBounds(records), [records]);
+  const calendarAvailability = useMemo(
+    () => computeDatasetCalendarAvailability(records),
+    [records]
+  );
 
   const activeDatePreset = useMemo(
     () =>
@@ -124,21 +128,23 @@ export function GlobalFilterBar({
   );
 
   const options = useMemo(() => {
-    // 1. Years (BE) with counts, sorted descending (e.g. 2569, 2568)
-    const yearCountMap = new Map<string, number>();
+    // 1. Years (BE) strictly from calendarAvailability.availableYears with counts, sorted descending (e.g. 2569, 2568)
+    const yearCountMap = new Map<number, number>();
     for (const r of records) {
       if (r.yearBE > 0) {
-        const y = String(r.yearBE);
-        yearCountMap.set(y, (yearCountMap.get(y) ?? 0) + 1);
+        yearCountMap.set(r.yearBE, (yearCountMap.get(r.yearBE) ?? 0) + 1);
       }
     }
-    const years: CountOption[] = Array.from(yearCountMap.entries())
-      .sort((a, b) => b[0].localeCompare(a[0]))
-      .map(([y, count]) => ({
-        value: y,
-        label: `พ.ศ. ${y}`,
-        count,
-      }));
+    const years: CountOption[] = [...calendarAvailability.availableYears]
+      .sort((a, b) => b - a)
+      .map((yearCE) => {
+        const yBE = yearCE + 543;
+        return {
+          value: String(yBE),
+          label: `พ.ศ. ${yBE}`,
+          count: yearCountMap.get(yBE) ?? 0,
+        };
+      });
 
     // 3. Months (YYYY-MM BE) with counts for the selected year (or all years)
     const monthCountMap = new Map<string, number>();
@@ -208,7 +214,13 @@ export function GlobalFilterBar({
       amphoes,
       landUses: Array.from(landUseMap.entries()),
     };
-  }, [records, filters.sskIds, filters.province, filters.yearBE]);
+  }, [
+    records,
+    calendarAvailability.availableYears,
+    filters.sskIds,
+    filters.province,
+    filters.yearBE,
+  ]);
 
   const activeChips = useMemo<FilterChip[]>(() => {
     const chips: FilterChip[] = [];
@@ -437,13 +449,6 @@ export function GlobalFilterBar({
 
   const selectClass =
     'w-full rounded-xl border border-[#DCE5DF] bg-white px-2.5 py-2 text-xs sm:text-[13px] text-[#183526] focus:outline-none focus:ring-2 focus:ring-[#459E51]/30 focus:border-[#347638] transition-colors disabled:bg-[#F4F7F5] disabled:text-[#7B8794] disabled:cursor-not-allowed';
-
-  const minPickerDateBE = dateBounds.minPickerCE
-    ? dateCeToBe(dateBounds.minPickerCE)
-    : undefined;
-  const maxPickerDateBE = dateBounds.maxPickerCE
-    ? dateCeToBe(dateBounds.maxPickerCE)
-    : undefined;
 
   return (
     <section
@@ -870,8 +875,12 @@ export function GlobalFilterBar({
                     id="filter-start-date"
                     testId="global-start-date"
                     valueBE={filters.startDate}
-                    minDateBE={minPickerDateBE}
-                    maxDateBE={maxPickerDateBE}
+                    availableYears={calendarAvailability.availableYears}
+                    availableMonthsByYear={
+                      calendarAvailability.availableMonthsByYear
+                    }
+                    minDate={calendarAvailability.minDataDate || undefined}
+                    maxDate={calendarAvailability.maxDataDate || undefined}
                     placeholder="ทุกวันเริ่มต้น (พ.ศ.)"
                     allowClear
                     ariaLabel="เลือกวันเริ่มต้น (พ.ศ.)"
@@ -900,8 +909,12 @@ export function GlobalFilterBar({
                     id="filter-end-date"
                     testId="global-end-date"
                     valueBE={filters.endDate}
-                    minDateBE={minPickerDateBE}
-                    maxDateBE={maxPickerDateBE}
+                    availableYears={calendarAvailability.availableYears}
+                    availableMonthsByYear={
+                      calendarAvailability.availableMonthsByYear
+                    }
+                    minDate={calendarAvailability.minDataDate || undefined}
+                    maxDate={calendarAvailability.maxDataDate || undefined}
                     placeholder="ทุกวันสิ้นสุด (พ.ศ.)"
                     allowClear
                     ariaLabel="เลือกวันสิ้นสุด (พ.ศ.)"

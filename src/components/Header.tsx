@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Award,
+  Building2,
   ChevronDown,
   Download,
   FileSpreadsheet,
   FileText,
+  GitCompareArrows,
   Grid2x2,
   Image as ImageIcon,
   Layers,
@@ -41,6 +43,8 @@ interface HeaderProps {
   onExportCsv: () => void;
   onExportExcel: () => void;
   onOpenInfographic: () => void;
+  onJumpToExecutiveProvince?: () => void;
+  onJumpToExecutiveCompare?: () => void;
 }
 
 function formatNextRefreshRemaining(lastSyncedAt: string, autoRefreshHours: number, nowMs: number): string {
@@ -80,6 +84,8 @@ export function Header({
   onExportCsv,
   onExportExcel,
   onOpenInfographic,
+  onJumpToExecutiveProvince,
+  onJumpToExecutiveCompare,
 }: HeaderProps) {
   const [exportOpen, setExportOpen] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -318,10 +324,62 @@ export function Header({
                       <div>
                         <div className="font-semibold">สร้างภาพ Infographic (PNG)</div>
                         <div className="text-[11px] text-[#52606D]">
-                          ขนาด 4:5 และ 16:9 พร้อม Caption
+                          สรุปภาพรวมขนาด 4:5 และ 16:9
                         </div>
                       </div>
                     </button>
+
+                    {(onJumpToExecutiveProvince || onJumpToExecutiveCompare) && (
+                      <div className="border-t border-[#E2E8E4] mt-1 pt-1">
+                        <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wide text-[#347638]">
+                          ส่งออกรายงานและข้อมูล (CSV · PDF A4 · Infographic PNG)
+                        </div>
+                        {onJumpToExecutiveProvince && (
+                          <button
+                            type="button"
+                            role="menuitem"
+                            data-testid="header-export-exec-province"
+                            onClick={() => {
+                              setExportOpen(false);
+                              onJumpToExecutiveProvince();
+                            }}
+                            className="w-full flex items-center gap-2.5 px-3 py-2 text-left text-xs sm:text-sm hover:bg-[#EAF5EE]/70 text-[#183526] cursor-pointer"
+                          >
+                            <Building2 className="w-4 h-4 text-[#124E2A] shrink-0" />
+                            <div>
+                              <div className="font-semibold">
+                                ส่งออกรายจังหวัด (CSV / PDF / Infographic)
+                              </div>
+                              <div className="text-[11px] text-[#52606D]">
+                                เลือกได้ครบ 77 จังหวัด · สรุปและข้อมูลดิบรายจุด
+                              </div>
+                            </div>
+                          </button>
+                        )}
+                        {onJumpToExecutiveCompare && (
+                          <button
+                            type="button"
+                            role="menuitem"
+                            data-testid="header-export-exec-compare"
+                            onClick={() => {
+                              setExportOpen(false);
+                              onJumpToExecutiveCompare();
+                            }}
+                            className="w-full flex items-center gap-2.5 px-3 py-2 text-left text-xs sm:text-sm hover:bg-[#EAF5EE]/70 text-[#183526] cursor-pointer"
+                          >
+                            <GitCompareArrows className="w-4 h-4 text-[#B07C3C] shrink-0" />
+                            <div>
+                              <div className="font-semibold">
+                                ส่งออกเปรียบเทียบ Top 10 / หลายจังหวัด
+                              </div>
+                              <div className="text-[11px] text-[#52606D]">
+                                เทียบช่วง A vs B ครบทั้ง 6 ประเภทการใช้ที่ดิน
+                              </div>
+                            </div>
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </div>
                 )}
               </div>

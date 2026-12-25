@@ -110,14 +110,15 @@
   box-shadow: 0 10px 25px -5px rgba(18, 78, 42, 0.16);
 }
 
-/* Dedicated A4 Printable Report Styles for KPI 1.2.4 */
-.kpi124-print-only {
+/* Dedicated A4 Printable Report Styles for KPI 1.2.4 & Executive Reports */
+.kpi124-print-only,
+.executive-print-only {
   display: none;
 }
 
 @page {
   size: A4 portrait;
-  margin: 12mm 12mm 14mm 12mm;
+  margin: 10mm 11mm 12mm 11mm;
 }
 
 @media print {
@@ -134,7 +135,8 @@
     padding: 0 !important;
   }
 
-  [data-print-mode="kpi124"] {
+  [data-print-mode="kpi124"],
+  [data-print-mode="executive"] {
     background: #ffffff !important;
     min-height: auto !important;
     display: block !important;
@@ -144,18 +146,25 @@
   [data-print-mode="kpi124"] > footer,
   [data-print-mode="kpi124"] [aria-label="แถบตัวกรองข้อมูลกลาง"],
   [data-print-mode="kpi124"] .kpi124-screen-only,
-  [data-print-mode="kpi124"] .kpi124-hide-on-print {
+  [data-print-mode="kpi124"] .kpi124-hide-on-print,
+  [data-print-mode="executive"] > header,
+  [data-print-mode="executive"] > footer,
+  [data-print-mode="executive"] [aria-label="แถบตัวกรองข้อมูลกลาง"],
+  [data-print-mode="executive"] .executive-screen-only,
+  [data-print-mode="executive"] .kpi124-hide-on-print {
     display: none !important;
   }
 
-  [data-print-mode="kpi124"] > main {
+  [data-print-mode="kpi124"] > main,
+  [data-print-mode="executive"] > main {
     max-width: none !important;
     width: 100% !important;
     margin: 0 !important;
     padding: 0 !important;
   }
 
-  [data-print-mode="kpi124"] .kpi124-print-only {
+  [data-print-mode="kpi124"] .kpi124-print-only,
+  [data-print-mode="executive"] .executive-print-only {
     display: block !important;
     font-family: "Sarabun", "IBM Plex Sans Thai", "Prompt", sans-serif !important;
     background: #ffffff !important;
@@ -165,15 +174,20 @@
 
   [data-print-mode="kpi124"] .kpi124-print-only h1,
   [data-print-mode="kpi124"] .kpi124-print-only h2,
-  [data-print-mode="kpi124"] .kpi124-print-only h3 {
+  [data-print-mode="kpi124"] .kpi124-print-only h3,
+  [data-print-mode="executive"] .executive-print-only h1,
+  [data-print-mode="executive"] .executive-print-only h2,
+  [data-print-mode="executive"] .executive-print-only h3 {
     font-family: "Sarabun", "Prompt", "IBM Plex Sans Thai", sans-serif !important;
   }
 
-  .kpi124-print-table thead {
+  .kpi124-print-table thead,
+  .executive-print-table thead {
     display: table-header-group;
   }
 
   .kpi124-print-table tr,
+  .executive-print-table tr,
   .print-card {
     break-inside: avoid;
     page-break-inside: avoid;

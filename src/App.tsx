@@ -13,7 +13,10 @@ import {
   TabOverviewMap,
   type BoundarySelection,
 } from './components/TabOverviewMap';
-import { TabTop10Compare } from './components/TabTop10Compare';
+import {
+  TabTop10Compare,
+  type ExecutiveExportIntent,
+} from './components/TabTop10Compare';
 import { SSK_OFFICES } from './constants/sskMap';
 import {
   fetchHotspotDataset,
@@ -70,6 +73,8 @@ export default function App() {
   const [infographicOpen, setInfographicOpen] = useState(false);
   const [adminModalOpen, setAdminModalOpen] = useState(false);
   const [focusedHotspotId, setFocusedHotspotId] = useState<string | null>(null);
+  const [executiveExportIntent, setExecutiveExportIntent] =
+    useState<ExecutiveExportIntent | null>(null);
 
   const [adminEmail, setAdminEmail] = useState<string | null>(null);
   const [isAuthorizedAdmin, setIsAuthorizedAdmin] = useState(false);
@@ -257,6 +262,14 @@ export default function App() {
     []
   );
 
+  const handleJumpToExecutiveExport = useCallback(
+    (mode: 'province' | 'compare') => {
+      setActiveTab('top10');
+      setExecutiveExportIntent({ mode, nonce: Date.now() });
+    },
+    []
+  );
+
   const handleFocusHotspotOnMap = (hotSpotId: string) => {
     setFocusedHotspotId(hotSpotId);
     setActiveTab('overview');
@@ -297,7 +310,13 @@ export default function App() {
 
   return (
     <div
-      data-print-mode={activeTab === 'kpi124' ? 'kpi124' : undefined}
+      data-print-mode={
+        activeTab === 'kpi124'
+          ? 'kpi124'
+          : activeTab === 'top10'
+            ? 'executive'
+            : undefined
+      }
       className="min-h-screen flex flex-col bg-[#F5F7F6] text-[#334155]"
     >
       <Header
@@ -315,6 +334,10 @@ export default function App() {
         onExportCsv={() => exportFilteredCsv(filteredRecords)}
         onExportExcel={() => exportFilteredExcel(filteredRecords)}
         onOpenInfographic={() => setInfographicOpen(true)}
+        onJumpToExecutiveProvince={() =>
+          handleJumpToExecutiveExport('province')
+        }
+        onJumpToExecutiveCompare={() => handleJumpToExecutiveExport('compare')}
       />
 
       {/* Main Content */}
@@ -429,6 +452,7 @@ export default function App() {
               <TabTop10Compare
                 records={dataset.records}
                 onViewProvinceOnMap={handleDeepLinkFromTop10}
+                executiveExportIntent={executiveExportIntent}
               />
             )}
 

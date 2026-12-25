@@ -2,13 +2,16 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Calendar, ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { THAI_MONTH_NAMES_FULL } from '../utils/dateThai';
 import {
+  buildNavigableYearMonthsBE,
   buildThaiCalendarGrid,
-  buildThaiYearOptionsBE,
+  findAdjacentAvailableMonthBE,
   formatThaiDateDisplayLabel,
   getTodayDateBE,
-  isDateBEOutOfBounds,
-  parseDateBEParts,
-  shiftMonthBE,
+  resolveAvailableMonthsForYearBE,
+  resolveInitialCalendarViewBE,
+  resolveMonthForYearChange,
+  resolvePickerYearsBE,
+  resolveQuickFooterDate,
   THAI_WEEKDAY_SHORT,
 } from '../utils/thaiCalendar';
 import { dateBeToCe } from '../utils/top10Analytics';
@@ -17,6 +20,15 @@ interface ThaiDatePickerProps {
   id: string;
   testId?: string;
   valueBE: string; // YYYY-MM-DD (BE) or ''
+  /** Ascending array of CE years that have real data (e.g. [2025, 2026]) */
+  availableYears?: number[];
+  /** Optional map of CE year -> ascending available month numbers (1..12) */
+  availableMonthsByYear?: Record<number, number[]>;
+  /** Earliest selectable date (BE YYYY-MM-DD) */
+  minDate?: string;
+  /** Latest selectable date (BE YYYY-MM-DD) */
+  maxDate?: string;
+  /** Backwards-compatible aliases for minDate / maxDate */
   minDateBE?: string;
   maxDateBE?: string;
   placeholder?: string;
@@ -30,6 +42,10 @@ export function ThaiDatePicker({
   id,
   testId,
   valueBE,
+  availableYears,
+  availableMonthsByYear,
+  minDate,
+  maxDate,
   minDateBE,
   maxDateBE,
   placeholder = 'เลือกวันที่ (พ.ศ.)',
@@ -38,28 +54,69 @@ export function ThaiDatePicker({
   ariaLabel,
   onChangeBE,
 }: ThaiDatePickerProps) {
+  const effectiveMinDateBE = minDate ?? minDateBE;
+  const effectiveMaxDateBE = maxDate ?? maxDateBE;
+
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
-  const fallbackParts = useMemo(() => {
-    const parsedVal = parseDateBEParts(valueBE);
-    if (parsedVal) return parsedVal;
-    const parsedMax = maxDateBE ? parseDateBEParts(maxDateBE) : null;
-    if (parsedMax) return parsedMax;
-    const parsedToday = parseDateBEParts(getTodayDateBE());
-    return parsedToday ?? { yearBE: 2569, month: 1, day: 1 };
-  }, [valueBE, maxDateBE]);
+  const todayBE = useMemo(() => getTodayDateBE(), []);
 
-  const [viewYearBE, setViewYearBE] = useState<number>(fallbackParts.yearBE);
-  const [viewMonth, setViewMonth] = useState<number>(fallbackParts.month);
+  const fallbackYearBE = useMemo(() => {
+    const parsedMax = effectiveMaxDateBE
+      ? Number(effectiveMaxDateBE.slice(0, 4))
+      : NaN;
+    if (!Number.isNaN(parsedMax) && parsedMax > 2400) return parsedMax;
+    return Number(todayBE.slice(0, 4)) || 2569;
+  }, [effectiveMaxDateBE, todayBE]);
 
-  // Sync viewed calendar month whenever picker opens or external value changes
+  const yearOptionsBE = useMemo(
+    () =>
+      resolvePickerYearsBE(
+        availableYears,
+        fallbackYearBE,
+        effectiveMinDateBE,
+        effectiveMaxDateBE
+      ),
+    [availableYears, fallbackYearBE, effectiveMinDateBE, effectiveMaxDateBE]
+  );
+
+  const navigableMonths = useMemo(
+    () =>
+      buildNavigableYearMonthsBE(
+        yearOptionsBE,
+        availableMonthsByYear,
+        effectiveMinDateBE,
+        effectiveMaxDateBE
+      ),
+    [
+      yearOptionsBE,
+      availableMonthsByYear,
+      effectiveMinDateBE,
+      effectiveMaxDateBE,
+    ]
+  );
+
+  const initialView = useMemo(
+    () =>
+      resolveInitialCalendarViewBE(
+        valueBE,
+        navigableMonths,
+        effectiveMaxDateBE
+      ),
+    [valueBE, navigableMonths, effectiveMaxDateBE]
+  );
+
+  const [viewYearBE, setViewYearBE] = useState<number>(initialView.yearBE);
+  const [viewMonth, setViewMonth] = useState<number>(initialView.month);
+
+  // Sync viewed calendar month whenever picker opens or external value/bounds change
   useEffect(() => {
     if (open) {
-      setViewYearBE(fallbackParts.yearBE);
-      setViewMonth(fallbackParts.month);
+      setViewYearBE(initialView.yearBE);
+      setViewMonth(initialView.month);
     }
-  }, [open, fallbackParts.yearBE, fallbackParts.month]);
+  }, [open, initialView.yearBE, initialView.month]);
 
   // Close on outside click or Escape key
   useEffect(() => {
@@ -85,23 +142,76 @@ export function ThaiDatePicker({
     };
   }, [open]);
 
+  const availableMonthsForViewYear = useMemo(
+    () =>
+      resolveAvailableMonthsForYearBE(
+        viewYearBE,
+        availableMonthsByYear,
+        effectiveMinDateBE,
+        effectiveMaxDateBE
+      ),
+    [
+      viewYearBE,
+      availableMonthsByYear,
+      effectiveMinDateBE,
+      effectiveMaxDateBE,
+    ]
+  );
+
+  const prevAvailableMonth = useMemo(
+    () =>
+      findAdjacentAvailableMonthBE(viewYearBE, viewMonth, -1, navigableMonths),
+    [viewYearBE, viewMonth, navigableMonths]
+  );
+
+  const nextAvailableMonth = useMemo(
+    () =>
+      findAdjacentAvailableMonthBE(viewYearBE, viewMonth, 1, navigableMonths),
+    [viewYearBE, viewMonth, navigableMonths]
+  );
+
   const calendarCells = useMemo(
-    () => buildThaiCalendarGrid(viewYearBE, viewMonth, minDateBE, maxDateBE),
-    [viewYearBE, viewMonth, minDateBE, maxDateBE]
+    () =>
+      buildThaiCalendarGrid(
+        viewYearBE,
+        viewMonth,
+        effectiveMinDateBE,
+        effectiveMaxDateBE,
+        availableMonthsByYear
+      ),
+    [
+      viewYearBE,
+      viewMonth,
+      effectiveMinDateBE,
+      effectiveMaxDateBE,
+      availableMonthsByYear,
+    ]
   );
 
-  const yearOptions = useMemo(
-    () => buildThaiYearOptionsBE(viewYearBE, minDateBE, maxDateBE),
-    [viewYearBE, minDateBE, maxDateBE]
+  const footerQuickAction = useMemo(
+    () =>
+      resolveQuickFooterDate(todayBE, effectiveMinDateBE, effectiveMaxDateBE),
+    [todayBE, effectiveMinDateBE, effectiveMaxDateBE]
   );
 
-  const todayBE = useMemo(() => getTodayDateBE(), []);
-  const todayDisabled = isDateBEOutOfBounds(todayBE, minDateBE, maxDateBE);
+  const handleShiftMonth = (direction: -1 | 1) => {
+    const target =
+      direction === -1 ? prevAvailableMonth : nextAvailableMonth;
+    if (!target) return;
+    setViewYearBE(target.yearBE);
+    setViewMonth(target.month);
+  };
 
-  const handleShiftMonth = (delta: number) => {
-    const shifted = shiftMonthBE(viewYearBE, viewMonth, delta);
-    setViewYearBE(shifted.yearBE);
-    setViewMonth(shifted.month);
+  const handleYearChange = (nextYearBE: number) => {
+    const nextMonth = resolveMonthForYearChange(
+      nextYearBE,
+      viewMonth,
+      availableMonthsByYear,
+      effectiveMinDateBE,
+      effectiveMaxDateBE
+    );
+    setViewYearBE(nextYearBE);
+    setViewMonth(nextMonth);
   };
 
   const handleSelectDate = (dateBE: string) => {
@@ -168,15 +278,16 @@ export function ThaiDatePicker({
           role="dialog"
           aria-label="ปฏิทินภาษาไทย พ.ศ."
           data-testid={testId ? `${testId}-popover` : 'thai-date-picker-popover'}
-          className="absolute left-0 mt-1.5 z-50 w-[280px] max-w-[calc(100vw-2rem)] rounded-2xl bg-white border border-[#CFE2D5] shadow-xl p-3 space-y-2.5"
+          className="absolute left-0 mt-1.5 z-50 w-[288px] max-w-[calc(100vw-2rem)] rounded-2xl bg-white border border-[#CFE2D5] shadow-xl p-3 space-y-2.5"
         >
           {/* Header: Prev Month | Month Select | Year (BE) Select | Next Month */}
           <div className="flex items-center justify-between gap-1">
             <button
               type="button"
               aria-label="เดือนก่อนหน้า"
+              disabled={!prevAvailableMonth}
               onClick={() => handleShiftMonth(-1)}
-              className="w-7 h-7 rounded-lg border border-[#DCE5DF] bg-[#F8FAF9] hover:bg-[#EAF5EE] text-[#183526] inline-flex items-center justify-center shrink-0 cursor-pointer"
+              className="w-7 h-7 rounded-lg border border-[#DCE5DF] bg-[#F8FAF9] hover:bg-[#EAF5EE] text-[#183526] inline-flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed disabled:hover:bg-[#F8FAF9]"
             >
               <ChevronLeft className="w-4 h-4" aria-hidden="true" />
             </button>
@@ -188,9 +299,9 @@ export function ThaiDatePicker({
                 onChange={(e) => setViewMonth(Number(e.target.value))}
                 className="h-7 px-1.5 rounded-lg border border-[#DCE5DF] bg-white text-[11.5px] font-bold text-[#183526] focus:outline-none focus:border-[#459E51] min-w-0"
               >
-                {THAI_MONTH_NAMES_FULL.map((name, idx) => (
-                  <option key={name} value={idx + 1}>
-                    {name}
+                {availableMonthsForViewYear.map((monthNum) => (
+                  <option key={monthNum} value={monthNum}>
+                    {THAI_MONTH_NAMES_FULL[monthNum - 1]}
                   </option>
                 ))}
               </select>
@@ -198,10 +309,10 @@ export function ThaiDatePicker({
               <select
                 aria-label="เลือกปี พ.ศ."
                 value={viewYearBE}
-                onChange={(e) => setViewYearBE(Number(e.target.value))}
+                onChange={(e) => handleYearChange(Number(e.target.value))}
                 className="h-7 px-1.5 rounded-lg border border-[#DCE5DF] bg-white text-[11.5px] font-bold text-[#124E2A] tabular-nums focus:outline-none focus:border-[#459E51] shrink-0"
               >
-                {yearOptions.map((y) => (
+                {yearOptionsBE.map((y) => (
                   <option key={y} value={y}>
                     พ.ศ. {y}
                   </option>
@@ -212,8 +323,9 @@ export function ThaiDatePicker({
             <button
               type="button"
               aria-label="เดือนถัดไป"
+              disabled={!nextAvailableMonth}
               onClick={() => handleShiftMonth(1)}
-              className="w-7 h-7 rounded-lg border border-[#DCE5DF] bg-[#F8FAF9] hover:bg-[#EAF5EE] text-[#183526] inline-flex items-center justify-center shrink-0 cursor-pointer"
+              className="w-7 h-7 rounded-lg border border-[#DCE5DF] bg-[#F8FAF9] hover:bg-[#EAF5EE] text-[#183526] inline-flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed disabled:hover:bg-[#F8FAF9]"
             >
               <ChevronRight className="w-4 h-4" aria-hidden="true" />
             </button>
@@ -237,7 +349,7 @@ export function ThaiDatePicker({
           <div className="grid grid-cols-7 gap-0.5">
             {calendarCells.map((cell) => {
               const isSelected = valueBE === cell.dateBE;
-              const isToday = todayBE === cell.dateBE;
+              const isToday = todayBE === cell.dateBE && !cell.isDisabled;
               return (
                 <button
                   key={cell.dateBE}
@@ -249,7 +361,7 @@ export function ThaiDatePicker({
                     isSelected
                       ? selectedDayBg
                       : cell.isDisabled
-                        ? 'text-[#CBD5E1] cursor-not-allowed'
+                        ? 'text-[#CBD5E1] cursor-not-allowed opacity-55'
                         : cell.inCurrentMonth
                           ? isToday
                             ? 'bg-[#EAF5EE] text-[#124E2A] font-bold border border-[#88C588] hover:bg-[#D8EDE0] cursor-pointer'
@@ -264,15 +376,23 @@ export function ThaiDatePicker({
           </div>
 
           {/* Footer Quick Actions */}
-          <div className="flex items-center justify-between pt-2 border-t border-[#EDF2EF] text-[11px]">
-            <button
-              type="button"
-              disabled={todayDisabled}
-              onClick={() => handleSelectDate(todayBE)}
-              className="font-semibold text-[#124E2A] hover:underline disabled:opacity-40 disabled:no-underline cursor-pointer"
-            >
-              วันนี้ ({formatThaiDateDisplayLabel(todayBE)})
-            </button>
+          <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#EDF2EF] text-[11px]">
+            {footerQuickAction ? (
+              <button
+                type="button"
+                data-testid={
+                  testId
+                    ? `${testId}-quick-latest-btn`
+                    : 'thai-date-picker-quick-btn'
+                }
+                onClick={() => handleSelectDate(footerQuickAction.dateBE)}
+                className="font-semibold text-[#124E2A] hover:underline cursor-pointer text-left truncate"
+              >
+                {footerQuickAction.label}
+              </button>
+            ) : (
+              <span />
+            )}
             {allowClear && valueBE ? (
               <button
                 type="button"
@@ -280,7 +400,7 @@ export function ThaiDatePicker({
                   onChangeBE('');
                   setOpen(false);
                 }}
-                className="font-semibold text-[#64748B] hover:text-[#B91C1C] cursor-pointer"
+                className="font-semibold text-[#64748B] hover:text-[#B91C1C] cursor-pointer shrink-0"
               >
                 ล้างวันที่
               </button>
@@ -288,7 +408,7 @@ export function ThaiDatePicker({
               <button
                 type="button"
                 onClick={() => setOpen(false)}
-                className="font-semibold text-[#52606D] hover:text-[#183526] cursor-pointer"
+                className="font-semibold text-[#52606D] hover:text-[#183526] cursor-pointer shrink-0"
               >
                 ปิด
               </button>

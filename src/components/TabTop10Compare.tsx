@@ -42,6 +42,7 @@ import {
   type Top10MapDeepLinkPayload,
   type Top10ScopeFilter,
 } from '../utils/tabScope';
+import { computeDatasetCalendarAvailability } from '../utils/thaiCalendar';
 import {
   ALL_PROVINCES_THAI,
   buildCustomPeriodOption,
@@ -51,19 +52,44 @@ import {
   computeProvinceDrilldown,
   computeQuickRangeA,
   computeTop10Snapshot,
-  downloadExecutiveComparisonSlidePng,
-  exportComparisonCsv,
   formatCustomDiffText,
   getDefaultCustomDateRanges,
   type CustomDateRangeConfig,
   type CustomRangeAPreset,
   type CustomRangeBPreset,
 } from '../utils/top10Analytics';
+import { formatThaiSyncTimestamp } from '../utils/dateThai';
+import {
+  buildComparisonExportBundle,
+  buildExecutiveFilename,
+  buildProvinceExportBundle,
+  downloadUtf8BomCsv,
+  generateComparisonCsvContent,
+  generateProvinceRawCsvContent,
+  generateProvinceSummaryCsvContent,
+  type ComparisonExportTarget,
+  type ExecutiveInfographicPayload,
+  type ExecutiveReportMode,
+} from '../utils/executiveExport';
+import { resolveSelectedProvinceForSsk } from '../utils/provincePicker';
 import { CustomDateRangeSelector } from './CustomDateRangeSelector';
+import { ExecutiveExportBar } from './ExecutiveExportBar';
+import { ExecutiveInfographicModal } from './ExecutiveInfographicModal';
+import {
+  ExecutivePrintReport,
+  type ExecutivePrintTarget,
+} from './ExecutivePrintReport';
+import { SearchableProvinceDropdown } from './SearchableProvinceDropdown';
+
+export interface ExecutiveExportIntent {
+  mode: ExecutiveReportMode;
+  nonce: number;
+}
 
 interface TabTop10CompareProps {
   records: HotspotRecord[];
   onViewProvinceOnMap: (payload: Top10MapDeepLinkPayload) => void;
+  executiveExportIntent?: ExecutiveExportIntent | null;
 }
 
 function getRankBarColor(rank: number): string {
@@ -81,6 +107,7 @@ function getDeltaToneClass(diff: number, hasPrev: boolean): string {
 export function TabTop10Compare({
   records,
   onViewProvinceOnMap,
+  executiveExportIntent,
 }: TabTop10CompareProps) {
   const [scopeFilter, setScopeFilter] = useState<Top10ScopeFilter>(
     INITIAL_TOP10_SCOPE_FILTER
@@ -92,6 +119,11 @@ export function TabTop10Compare({
   );
   const { scopedRecords, lowConfidenceCount, scopeLabel, hasActiveScope } =
     scopeResult;
+
+  const calendarAvailability = useMemo(
+    () => computeDatasetCalendarAvailability(records),
+    [records]
+  );
 
   const [customRangeConfig, setCustomRangeConfig] =
     useState<CustomDateRangeConfig>(() => getDefaultCustomDateRanges(records));
@@ -105,7 +137,30 @@ export function TabTop10Compare({
   const [compareChartType, setCompareChartType] = useState<'line' | 'bar'>('line');
   const [addCompareSelect, setAddCompareSelect] = useState<string>('');
 
+  // Executive Export Center states
+  const [exportMode, setExportMode] = useState<ExecutiveReportMode>('compare');
+  const [compareExportTarget, setCompareExportTarget] =
+    useState<ComparisonExportTarget>('top10');
+  const [infographicPayload, setInfographicPayload] =
+    useState<ExecutiveInfographicPayload | null>(null);
+  const [printKindOverride, setPrintKindOverride] = useState<
+    'compare-top10' | 'compare-selected' | 'province' | null
+  >(null);
+
   const workspaceRef = useRef<HTMLDivElement>(null);
+  const exportBarRef = useRef<HTMLDivElement>(null);
+
+  // Respond to Header "ส่งออกรายจังหวัด / ส่งออกเปรียบเทียบ" shortcut jumps
+  useEffect(() => {
+    if (!executiveExportIntent) return;
+    setExportMode(executiveExportIntent.mode);
+    window.requestAnimationFrame(() => {
+      exportBarRef.current?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'start',
+      });
+    });
+  }, [executiveExportIntent]);
 
   // Sync default 15-day custom range once live records finish loading
   useEffect(() => {
@@ -173,12 +228,28 @@ export function TabTop10Compare({
     }));
   };
 
-  // Keep selectedProvince synced to Top 1 when none selected yet
-  useEffect(() => {
-    if (!selectedProvince && snapshot.top10.length > 0) {
-      setSelectedProvince(snapshot.top10[0].province);
+  // Build Range A count lookup map for all provinces in current scope
+  const rangeACountByProvince = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const row of snapshot.allProvinceRows) {
+      map.set(row.province, row.count);
     }
-  }, [selectedProvince, snapshot.top10]);
+    return map;
+  }, [snapshot.allProvinceRows]);
+
+  // Cascade selectedProvince strictly to active SSK scope:
+  // If empty or outside newly selected SSK(s), auto-select highest Range A province in that scope
+  useEffect(() => {
+    if (records.length === 0) return;
+    const resolved = resolveSelectedProvinceForSsk(
+      selectedProvince,
+      scopeFilter.sskIds,
+      rangeACountByProvince
+    );
+    if (resolved && resolved !== selectedProvince) {
+      setSelectedProvince(resolved);
+    }
+  }, [records.length, selectedProvince, scopeFilter.sskIds, rangeACountByProvince]);
 
   // Pre-seed Top 3 comparison once if empty so executive comparison is ready right away
   useEffect(() => {
@@ -236,10 +307,101 @@ export function TabTop10Compare({
     setDetailMode('compare');
   };
 
-  const handlePrintExecutive = () => {
+  const activeProvinceForExport = useMemo(
+    () =>
+      resolveSelectedProvinceForSsk(
+        selectedProvince,
+        scopeFilter.sskIds,
+        rangeACountByProvince
+      ),
+    [selectedProvince, scopeFilter.sskIds, rangeACountByProvince]
+  );
+
+  const comparisonBundleTop10 = useMemo(
+    () =>
+      buildComparisonExportBundle(
+        scopedRecords,
+        activePeriod,
+        'top10',
+        snapshot,
+        comparison,
+        scopeLabel
+      ),
+    [scopedRecords, activePeriod, snapshot, comparison, scopeLabel]
+  );
+
+  const comparisonBundleSelected = useMemo(
+    () =>
+      buildComparisonExportBundle(
+        scopedRecords,
+        activePeriod,
+        'selected',
+        snapshot,
+        comparison,
+        scopeLabel
+      ),
+    [scopedRecords, activePeriod, snapshot, comparison, scopeLabel]
+  );
+
+  const activeComparisonBundle =
+    compareExportTarget === 'top10'
+      ? comparisonBundleTop10
+      : comparisonBundleSelected;
+
+  const provinceBundle = useMemo(
+    () =>
+      buildProvinceExportBundle(
+        scopedRecords,
+        activeProvinceForExport,
+        snapshot,
+        activePeriod,
+        scopeLabel
+      ),
+    [scopedRecords, activeProvinceForExport, snapshot, activePeriod, scopeLabel]
+  );
+
+  const generatedTimestamp = useMemo(
+    () => formatThaiSyncTimestamp(new Date().toISOString()),
+    // Refresh timestamp when active period/province/target changes
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [activePeriod?.key, activeProvinceForExport, compareExportTarget, exportMode]
+  );
+
+  const activePrintTarget: ExecutivePrintTarget = useMemo(() => {
+    if (printKindOverride === 'province') {
+      return { kind: 'province', bundle: provinceBundle };
+    }
+    if (printKindOverride === 'compare-selected') {
+      return { kind: 'compare', bundle: comparisonBundleSelected };
+    }
+    if (printKindOverride === 'compare-top10') {
+      return { kind: 'compare', bundle: comparisonBundleTop10 };
+    }
+    return exportMode === 'province'
+      ? { kind: 'province', bundle: provinceBundle }
+      : { kind: 'compare', bundle: activeComparisonBundle };
+  }, [
+    printKindOverride,
+    exportMode,
+    provinceBundle,
+    comparisonBundleSelected,
+    comparisonBundleTop10,
+    activeComparisonBundle,
+  ]);
+
+  const triggerExecutivePrint = (
+    kind: 'compare-top10' | 'compare-selected' | 'province',
+    subjectForTitle: string
+  ) => {
+    setPrintKindOverride(kind);
     const originalTitle = document.title;
-    const periodTag = activePeriod?.key || 'latest';
-    document.title = `รายงาน_Top10_เปรียบเทียบจังหวัด_${periodTag}`;
+    const pdfTitle = buildExecutiveFilename(
+      subjectForTitle,
+      activePeriod?.startBE || '',
+      activePeriod?.endBE || '',
+      'pdf'
+    );
+    document.title = pdfTitle;
     let restored = false;
     const restore = () => {
       if (restored) return;
@@ -249,9 +411,105 @@ export function TabTop10Compare({
     };
     window.addEventListener('afterprint', restore);
     window.requestAnimationFrame(() => {
-      window.print();
-      window.setTimeout(restore, 1500);
+      window.requestAnimationFrame(() => {
+        window.print();
+        window.setTimeout(restore, 1500);
+      });
     });
+  };
+
+  const handleDownloadCompareCsv = (target: ComparisonExportTarget) => {
+    const bundle =
+      target === 'top10' ? comparisonBundleTop10 : comparisonBundleSelected;
+    if (bundle.rows.length === 0) return;
+    const { filename, content } = generateComparisonCsvContent(bundle);
+    downloadUtf8BomCsv(filename, content);
+  };
+
+  const handleOpenCompareInfographic = (target: ComparisonExportTarget) => {
+    const bundle =
+      target === 'top10' ? comparisonBundleTop10 : comparisonBundleSelected;
+    if (bundle.rows.length === 0) return;
+    setInfographicPayload({
+      kind: 'compare',
+      bundle,
+      generatedAt: formatThaiSyncTimestamp(new Date().toISOString()),
+    });
+  };
+
+  const handlePrintComparePdf = (target: ComparisonExportTarget) => {
+    const bundle =
+      target === 'top10' ? comparisonBundleTop10 : comparisonBundleSelected;
+    if (bundle.rows.length === 0) return;
+    const subject =
+      target === 'top10'
+        ? 'Top10'
+        : `เปรียบเทียบ${bundle.rows.length}จังหวัด`;
+    triggerExecutivePrint(
+      target === 'top10' ? 'compare-top10' : 'compare-selected',
+      subject
+    );
+  };
+
+  const handleDownloadProvinceSummaryCsv = (provOverride?: string) => {
+    const bundle = provOverride
+      ? buildProvinceExportBundle(
+          scopedRecords,
+          provOverride,
+          snapshot,
+          activePeriod,
+          scopeLabel
+        )
+      : provinceBundle;
+    const { filename, content } = generateProvinceSummaryCsvContent(bundle);
+    downloadUtf8BomCsv(filename, content);
+  };
+
+  const handleDownloadProvinceRawCsv = (provOverride?: string) => {
+    const bundle = provOverride
+      ? buildProvinceExportBundle(
+          scopedRecords,
+          provOverride,
+          snapshot,
+          activePeriod,
+          scopeLabel
+        )
+      : provinceBundle;
+    const { filename, content } = generateProvinceRawCsvContent(bundle);
+    downloadUtf8BomCsv(filename, content);
+  };
+
+  const handleOpenProvinceInfographic = (provOverride?: string) => {
+    const bundle = provOverride
+      ? buildProvinceExportBundle(
+          scopedRecords,
+          provOverride,
+          snapshot,
+          activePeriod,
+          scopeLabel
+        )
+      : provinceBundle;
+    setInfographicPayload({
+      kind: 'province',
+      bundle,
+      generatedAt: formatThaiSyncTimestamp(new Date().toISOString()),
+    });
+  };
+
+  const handlePrintProvincePdf = (provOverride?: string) => {
+    if (provOverride && provOverride !== selectedProvince) {
+      setSelectedProvince(provOverride);
+    }
+    triggerExecutivePrint(
+      'province',
+      provOverride || activeProvinceForExport
+    );
+  };
+
+  const handleQuickExportRowProvince = (province: string) => {
+    setSelectedProvince(province);
+    setExportMode('province');
+    exportBarRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
   const chartDataTop10 = useMemo(
@@ -263,8 +521,15 @@ export function TabTop10Compare({
     [snapshot.top10]
   );
 
+  const exportPeriodSummary = activePeriod
+    ? snapshot.compareEnabled
+      ? `ช่วง A: ${activePeriod.compactLabelA} vs ช่วง B: ${activePeriod.compactLabelB}`
+      : `ช่วง A: ${activePeriod.compactLabelA}`
+    : '-';
+
   return (
     <div className="space-y-4">
+      <div className="executive-screen-only space-y-4">
       {/* 0. Independent Compact 3-Control Scope Filter Bar (Tab 2 Only — no duplicate time/province filter) */}
       <section
         aria-label="ตัวกรองขอบเขตข้อมูลสำหรับจัดอันดับ Top 10"
@@ -416,6 +681,10 @@ export function TabTop10Compare({
           avgPerDayA={snapshot.avgPerDayA}
           avgPerDayB={snapshot.avgPerDayB}
           hasUnequalDays={snapshot.hasUnequalDays}
+          availableYears={calendarAvailability.availableYears}
+          availableMonthsByYear={calendarAvailability.availableMonthsByYear}
+          minDate={calendarAvailability.minDataDate || undefined}
+          maxDate={calendarAvailability.maxDataDate || undefined}
           onChange={setCustomRangeConfig}
           onApplyPresetA={handleApplyRangeAPreset}
           onApplyPresetB={handleApplyRangeBPreset}
@@ -445,6 +714,40 @@ export function TabTop10Compare({
           </div>
         </div>
       </section>
+
+      {/* 1.5 Executive Report Export Center (CSV / PDF A4 / Infographic PNG for Comparison & Province) */}
+      <div ref={exportBarRef} className="scroll-mt-36">
+        <ExecutiveExportBar
+          mode={exportMode}
+          onChangeMode={setExportMode}
+          compareTarget={compareExportTarget}
+          onChangeCompareTarget={setCompareExportTarget}
+          compareProvincesCount={comparison.rows.length}
+          top10Count={snapshot.top10.length}
+          sskIds={scopeFilter.sskIds}
+          onChangeSskIds={(nextSskIds) =>
+            setScopeFilter((prev) => ({ ...prev, sskIds: nextSskIds }))
+          }
+          selectedProvince={activeProvinceForExport}
+          onChangeSelectedProvince={(prov) => setSelectedProvince(prov)}
+          rangeACountByProvince={rangeACountByProvince}
+          scopeLabel={scopeLabel}
+          periodSummary={exportPeriodSummary}
+          onDownloadCompareCsv={() =>
+            handleDownloadCompareCsv(compareExportTarget)
+          }
+          onPrintComparePdf={() => handlePrintComparePdf(compareExportTarget)}
+          onOpenCompareInfographic={() =>
+            handleOpenCompareInfographic(compareExportTarget)
+          }
+          onDownloadProvinceSummaryCsv={() =>
+            handleDownloadProvinceSummaryCsv()
+          }
+          onDownloadProvinceRawCsv={() => handleDownloadProvinceRawCsv()}
+          onPrintProvincePdf={() => handlePrintProvincePdf()}
+          onOpenProvinceInfographic={() => handleOpenProvinceInfographic()}
+        />
+      </div>
 
       {/* 2. Top 10 Ranking: 2-Column Split (Horizontal Bar Chart + Compact Table) */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
@@ -722,6 +1025,17 @@ export function TabTop10Compare({
                               )}
                               <span>เปรียบเทียบ</span>
                             </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleQuickExportRowProvince(row.province)
+                              }
+                              title={`ส่งออกรายงานและข้อมูล จ.${row.province} (CSV · PDF A4 · Infographic PNG)`}
+                              aria-label={`ดาวน์โหลดรายงาน จ.${row.province}`}
+                              className="inline-flex items-center justify-center w-7 h-7 rounded-md bg-[#EAF5EE] hover:bg-[#124E2A] text-[#124E2A] hover:text-white border border-[#CFE2D5] transition-colors cursor-pointer"
+                            >
+                              <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                            </button>
                           </div>
                         </td>
                       </tr>
@@ -735,9 +1049,9 @@ export function TabTop10Compare({
       </section>
 
       {/* 3. Mode 1 (Province Drill-Down) & Mode 2 (Executive Multi-Province Comparison) */}
-      <section ref={workspaceRef} className="doae-card overflow-hidden scroll-mt-36">
+      <section ref={workspaceRef} className="doae-card overflow-visible scroll-mt-36">
         {/* Workspace Mode Switcher Header */}
-        <div className="px-4 sm:px-5 py-3.5 bg-[#F8FAF9] border-b border-[#E2E8E4] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div className="rounded-t-2xl px-4 sm:px-5 py-3.5 bg-[#F8FAF9] border-b border-[#E2E8E4] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div
             role="tablist"
             aria-label="โหมดวิเคราะห์รายจังหวัด"
@@ -779,26 +1093,16 @@ export function TabTop10Compare({
 
           {/* Right Quick Context Controls */}
           {detailMode === 'drilldown' ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <label
-                htmlFor="top10-drilldown-province"
-                className="text-xs font-semibold text-[#52606D]"
-              >
-                เลือกจังหวัด (77 จังหวัด):
-              </label>
-              <select
+            <div className="flex flex-wrap items-center gap-2.5">
+              <SearchableProvinceDropdown
                 id="top10-drilldown-province"
-                data-testid="top10-drilldown-province-select"
-                value={selectedProvince}
-                onChange={(e) => setSelectedProvince(e.target.value)}
-                className="h-9 px-3 rounded-xl border border-[#CBD5E1] bg-white text-xs sm:text-sm font-semibold text-[#183526] focus:outline-none focus:ring-2 focus:ring-[#459E51]/30 focus:border-[#459E51]"
-              >
-                {ALL_PROVINCES_THAI.map((prov) => (
-                  <option key={prov} value={prov}>
-                    จ.{prov}
-                  </option>
-                ))}
-              </select>
+                testId="top10-drilldown-province-select"
+                selectedProvince={activeProvinceForExport}
+                sskIds={scopeFilter.sskIds}
+                rangeACountByProvince={rangeACountByProvince}
+                onChange={(prov) => setSelectedProvince(prov)}
+                compact
+              />
 
               {drilldown && (
                 <button
@@ -827,7 +1131,7 @@ export function TabTop10Compare({
                 type="button"
                 data-testid="top10-export-compare-csv"
                 disabled={comparison.rows.length === 0}
-                onClick={() => exportComparisonCsv(comparison, activePeriod)}
+                onClick={() => handleDownloadCompareCsv('selected')}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-white hover:bg-[#EAF5EE] text-[#183526] border border-[#CBD5E1] disabled:opacity-40 whitespace-nowrap cursor-pointer"
               >
                 <Download className="w-3.5 h-3.5 text-[#347638]" aria-hidden="true" />
@@ -836,25 +1140,21 @@ export function TabTop10Compare({
               <button
                 type="button"
                 data-testid="top10-export-slide-png"
-                onClick={() =>
-                  downloadExecutiveComparisonSlidePng(
-                    snapshot,
-                    comparison,
-                    scopeLabel
-                  )
-                }
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-[#459E51] hover:bg-[#347638] text-white shadow-xs whitespace-nowrap cursor-pointer"
+                disabled={comparison.rows.length === 0}
+                onClick={() => handleOpenCompareInfographic('selected')}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-[#459E51] hover:bg-[#347638] text-white shadow-xs disabled:opacity-40 whitespace-nowrap cursor-pointer"
               >
                 <ImageIcon className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>บันทึกภาพสไลด์ (PNG)</span>
+                <span>Infographic เปรียบเทียบ (PNG)</span>
               </button>
               <button
                 type="button"
-                onClick={handlePrintExecutive}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-[#124E2A] hover:bg-[#15532E] text-white shadow-xs whitespace-nowrap cursor-pointer"
+                disabled={comparison.rows.length === 0}
+                onClick={() => handlePrintComparePdf('selected')}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-[#124E2A] hover:bg-[#15532E] text-white shadow-xs disabled:opacity-40 whitespace-nowrap cursor-pointer"
               >
                 <Printer className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>พิมพ์รายงาน</span>
+                <span>พิมพ์รายงาน PDF</span>
               </button>
             </div>
           )}
@@ -883,31 +1183,61 @@ export function TabTop10Compare({
                     </p>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => handleToggleCompareProvince(drilldown.province)}
-                    disabled={
-                      !compareProvinces.includes(drilldown.province) &&
-                      compareProvinces.length >= 5
-                    }
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors cursor-pointer disabled:opacity-40 ${
-                      compareProvinces.includes(drilldown.province)
-                        ? 'bg-[#EAF5EE] text-[#124E2A] border-[#88C588]'
-                        : 'bg-white text-[#183526] border-[#CBD5E1] hover:border-[#459E51]'
-                    }`}
-                  >
-                    {compareProvinces.includes(drilldown.province) ? (
-                      <>
-                        <Check className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>อยู่ในชุดเปรียบเทียบแล้ว</span>
-                      </>
-                    ) : (
-                      <>
-                        <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>เพิ่มเข้าชุดเปรียบเทียบ</span>
-                      </>
-                    )}
-                  </button>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleDownloadProvinceSummaryCsv(drilldown.province)
+                      }
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-white hover:bg-[#EAF5EE] text-[#124E2A] border border-[#CFE2D5] cursor-pointer"
+                    >
+                      <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>CSV</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handlePrintProvincePdf(drilldown.province)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-[#124E2A] hover:bg-[#15532E] text-white cursor-pointer"
+                    >
+                      <Printer className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>PDF</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleOpenProvinceInfographic(drilldown.province)
+                      }
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-[#459E51] hover:bg-[#347638] text-white cursor-pointer"
+                    >
+                      <ImageIcon className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>PNG</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleToggleCompareProvince(drilldown.province)}
+                      disabled={
+                        !compareProvinces.includes(drilldown.province) &&
+                        compareProvinces.length >= 5
+                      }
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors cursor-pointer disabled:opacity-40 ${
+                        compareProvinces.includes(drilldown.province)
+                          ? 'bg-[#EAF5EE] text-[#124E2A] border-[#88C588]'
+                          : 'bg-white text-[#183526] border-[#CBD5E1] hover:border-[#459E51]'
+                      }`}
+                    >
+                      {compareProvinces.includes(drilldown.province) ? (
+                        <>
+                          <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>อยู่ในชุดเปรียบเทียบแล้ว</span>
+                        </>
+                      ) : (
+                        <>
+                          <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>เพิ่มเข้าชุดเปรียบเทียบ</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
                 </div>
 
                 {/* 5 Province KPI Cards */}
@@ -1718,6 +2048,20 @@ export function TabTop10Compare({
           </div>
         )}
       </section>
+      </div>
+
+      {/* Dedicated A4 Print-Only Executive Report (Province or Comparison) */}
+      <ExecutivePrintReport
+        target={activePrintTarget}
+        generatedAt={generatedTimestamp}
+      />
+
+      {/* High-Res 2x Canvas Infographic Preview Modal (4:5 LINE & 16:9 Slide) */}
+      <ExecutiveInfographicModal
+        isOpen={Boolean(infographicPayload)}
+        payload={infographicPayload}
+        onClose={() => setInfographicPayload(null)}
+      />
     </div>
   );
 }
