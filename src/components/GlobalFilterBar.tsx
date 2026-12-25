@@ -28,7 +28,8 @@ import {
   resolveGlobalDatePreset,
   type GlobalDatePreset,
 } from '../utils/globalDateRange';
-import { dateBeToCe, dateCeToBe } from '../utils/top10Analytics';
+import { dateCeToBe } from '../utils/top10Analytics';
+import { ThaiDatePicker } from './ThaiDatePicker';
 
 const GLOBAL_DATE_PRESETS: {
   id: GlobalDatePreset;
@@ -399,11 +400,10 @@ export function GlobalFilterBar({
     }
   };
 
-  const handleRangeDateInput = (
+  const handleRangeDateChangeBE = (
     field: 'startDate' | 'endDate',
-    ceValue: string
+    beValue: string
   ) => {
-    const beValue = ceValue ? dateCeToBe(ceValue) : '';
     const { startDate, endDate } = applyGlobalDateChange(
       filters.startDate,
       filters.endDate,
@@ -438,8 +438,12 @@ export function GlobalFilterBar({
   const selectClass =
     'w-full rounded-xl border border-[#DCE5DF] bg-white px-2.5 py-2 text-xs sm:text-[13px] text-[#183526] focus:outline-none focus:ring-2 focus:ring-[#459E51]/30 focus:border-[#347638] transition-colors disabled:bg-[#F4F7F5] disabled:text-[#7B8794] disabled:cursor-not-allowed';
 
-  const dateInputClass =
-    'w-full h-9 px-2.5 rounded-lg border border-[#CBD5E1] bg-white text-xs font-semibold text-[#183526] tabular-nums focus:outline-none focus:ring-2 focus:ring-[#459E51]/30 focus:border-[#459E51]';
+  const minPickerDateBE = dateBounds.minPickerCE
+    ? dateCeToBe(dateBounds.minPickerCE)
+    : undefined;
+  const maxPickerDateBE = dateBounds.maxPickerCE
+    ? dateCeToBe(dateBounds.maxPickerCE)
+    : undefined;
 
   return (
     <section
@@ -845,7 +849,7 @@ export function GlobalFilterBar({
                 </div>
               </div>
 
-              {/* Calendar Inputs (Start & End) */}
+              {/* Calendar Inputs (Start & End — Thai Buddhist Era ThaiDatePicker) */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div>
                   <label
@@ -862,17 +866,18 @@ export function GlobalFilterBar({
                         : 'ทั้งหมด'}
                     </span>
                   </label>
-                  <input
+                  <ThaiDatePicker
                     id="filter-start-date"
-                    data-testid="global-start-date"
-                    type="date"
-                    min={dateBounds.minPickerCE || undefined}
-                    max={dateBounds.maxPickerCE || undefined}
-                    value={dateBeToCe(filters.startDate)}
-                    onChange={(e) =>
-                      handleRangeDateInput('startDate', e.target.value)
+                    testId="global-start-date"
+                    valueBE={filters.startDate}
+                    minDateBE={minPickerDateBE}
+                    maxDateBE={maxPickerDateBE}
+                    placeholder="ทุกวันเริ่มต้น (พ.ศ.)"
+                    allowClear
+                    ariaLabel="เลือกวันเริ่มต้น (พ.ศ.)"
+                    onChangeBE={(nextBE) =>
+                      handleRangeDateChangeBE('startDate', nextBE)
                     }
-                    className={dateInputClass}
                   />
                 </div>
 
@@ -891,17 +896,18 @@ export function GlobalFilterBar({
                         : 'ทั้งหมด'}
                     </span>
                   </label>
-                  <input
+                  <ThaiDatePicker
                     id="filter-end-date"
-                    data-testid="global-end-date"
-                    type="date"
-                    min={dateBounds.minPickerCE || undefined}
-                    max={dateBounds.maxPickerCE || undefined}
-                    value={dateBeToCe(filters.endDate)}
-                    onChange={(e) =>
-                      handleRangeDateInput('endDate', e.target.value)
+                    testId="global-end-date"
+                    valueBE={filters.endDate}
+                    minDateBE={minPickerDateBE}
+                    maxDateBE={maxPickerDateBE}
+                    placeholder="ทุกวันสิ้นสุด (พ.ศ.)"
+                    allowClear
+                    ariaLabel="เลือกวันสิ้นสุด (พ.ศ.)"
+                    onChangeBE={(nextBE) =>
+                      handleRangeDateChangeBE('endDate', nextBE)
                     }
-                    className={dateInputClass}
                   />
                 </div>
               </div>

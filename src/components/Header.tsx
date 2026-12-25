@@ -5,7 +5,10 @@ import {
   Download,
   FileSpreadsheet,
   FileText,
+  Grid2x2,
   Image as ImageIcon,
+  Layers,
+  LayoutPanelTop,
   Map as MapIcon,
   RefreshCw,
   Settings,
@@ -16,6 +19,9 @@ import { formatThaiSyncTimestamp } from '../utils/dateThai';
 
 const NAV_TABS: { id: ActiveTab; label: string; icon: typeof MapIcon }[] = [
   { id: 'overview', label: 'แผนที่และภาพรวม', icon: MapIcon },
+  { id: 'daily', label: 'รายวัน / สสก.', icon: Grid2x2 },
+  { id: 'landuse', label: 'พื้นที่ / การใช้ที่ดิน', icon: Layers },
+  { id: 'analytics', label: 'วิเคราะห์เชิงลึก', icon: LayoutPanelTop },
   { id: 'top10', label: 'Top 10 & เปรียบเทียบจังหวัด', icon: Trophy },
   { id: 'kpi124', label: 'ตัวชี้วัด 1.2.4 (กษจ./สกท.)', icon: Award },
 ];

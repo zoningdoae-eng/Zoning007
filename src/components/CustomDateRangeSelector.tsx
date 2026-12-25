@@ -7,13 +7,12 @@ import {
 } from 'lucide-react';
 import { formatThaiDateShort } from '../utils/dateThai';
 import {
-  dateBeToCe,
-  dateCeToBe,
   normalizeDateRangeBe,
   type CustomDateRangeConfig,
   type CustomRangeAPreset,
   type CustomRangeBPreset,
 } from '../utils/top10Analytics';
+import { ThaiDatePicker } from './ThaiDatePicker';
 
 interface CustomDateRangeSelectorProps {
   config: CustomDateRangeConfig;
@@ -59,8 +58,7 @@ export function CustomDateRangeSelector({
   onApplyPresetB,
   onSwap,
 }: CustomDateRangeSelectorProps) {
-  const handleDateAChange = (field: 'startA' | 'endA', ceVal: string) => {
-    const beVal = dateCeToBe(ceVal);
+  const handleDateAChangeBE = (field: 'startA' | 'endA', beVal: string) => {
     if (!beVal) return;
     const rawStart = field === 'startA' ? beVal : config.startA;
     const rawEnd = field === 'endA' ? beVal : config.endA;
@@ -72,8 +70,7 @@ export function CustomDateRangeSelector({
     });
   };
 
-  const handleDateBChange = (field: 'startB' | 'endB', ceVal: string) => {
-    const beVal = dateCeToBe(ceVal);
+  const handleDateBChangeBE = (field: 'startB' | 'endB', beVal: string) => {
     if (!beVal) return;
     const rawStart = field === 'startB' ? beVal : config.startB;
     const rawEnd = field === 'endB' ? beVal : config.endB;
@@ -85,9 +82,6 @@ export function CustomDateRangeSelector({
       compareEnabled: true,
     });
   };
-
-  const inputClass =
-    'w-full h-9 px-2.5 rounded-lg border border-[#CBD5E1] bg-white text-xs font-semibold text-[#183526] tabular-nums focus:outline-none focus:ring-2 focus:ring-[#459E51]/30 focus:border-[#459E51]';
 
   return (
     <div
@@ -127,13 +121,12 @@ export function CustomDateRangeSelector({
                     {formatThaiDateShort(config.startA)}
                   </span>
                 </label>
-                <input
+                <ThaiDatePicker
                   id="custom-start-a"
-                  data-testid="custom-start-a"
-                  type="date"
-                  value={dateBeToCe(config.startA)}
-                  onChange={(e) => handleDateAChange('startA', e.target.value)}
-                  className={inputClass}
+                  testId="custom-start-a"
+                  valueBE={config.startA}
+                  ariaLabel="เลือกวันเริ่มต้นช่วงหลัก A (พ.ศ.)"
+                  onChangeBE={(beVal) => handleDateAChangeBE('startA', beVal)}
                 />
               </div>
 
@@ -147,13 +140,12 @@ export function CustomDateRangeSelector({
                     {formatThaiDateShort(config.endA)}
                   </span>
                 </label>
-                <input
+                <ThaiDatePicker
                   id="custom-end-a"
-                  data-testid="custom-end-a"
-                  type="date"
-                  value={dateBeToCe(config.endA)}
-                  onChange={(e) => handleDateAChange('endA', e.target.value)}
-                  className={inputClass}
+                  testId="custom-end-a"
+                  valueBE={config.endA}
+                  ariaLabel="เลือกวันสิ้นสุดช่วงหลัก A (พ.ศ.)"
+                  onChangeBE={(beVal) => handleDateAChangeBE('endA', beVal)}
                 />
               </div>
             </div>
@@ -259,15 +251,13 @@ export function CustomDateRangeSelector({
                       {formatThaiDateShort(config.startB)}
                     </span>
                   </label>
-                  <input
+                  <ThaiDatePicker
                     id="custom-start-b"
-                    data-testid="custom-start-b"
-                    type="date"
-                    value={dateBeToCe(config.startB)}
-                    onChange={(e) =>
-                      handleDateBChange('startB', e.target.value)
-                    }
-                    className={inputClass}
+                    testId="custom-start-b"
+                    valueBE={config.startB}
+                    accent="amber"
+                    ariaLabel="เลือกวันเริ่มต้นช่วงเปรียบเทียบ B (พ.ศ.)"
+                    onChangeBE={(beVal) => handleDateBChangeBE('startB', beVal)}
                   />
                 </div>
 
@@ -281,13 +271,13 @@ export function CustomDateRangeSelector({
                       {formatThaiDateShort(config.endB)}
                     </span>
                   </label>
-                  <input
+                  <ThaiDatePicker
                     id="custom-end-b"
-                    data-testid="custom-end-b"
-                    type="date"
-                    value={dateBeToCe(config.endB)}
-                    onChange={(e) => handleDateBChange('endB', e.target.value)}
-                    className={inputClass}
+                    testId="custom-end-b"
+                    valueBE={config.endB}
+                    accent="amber"
+                    ariaLabel="เลือกวันสิ้นสุดช่วงเปรียบเทียบ B (พ.ศ.)"
+                    onChangeBE={(beVal) => handleDateBChangeBE('endB', beVal)}
                   />
                 </div>
               </div>

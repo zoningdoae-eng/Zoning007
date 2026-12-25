@@ -1,17 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  CalendarDays,
-  Grid2x2,
-  Info,
-  Layers,
-  Table2,
-} from 'lucide-react';
+import { Info } from 'lucide-react';
 import { AdminSettingsModal } from './components/AdminSettingsModal';
-import { DataQualityAuditCard } from './components/DataQualityAuditCard';
 import { GlobalFilterBar } from './components/GlobalFilterBar';
 import { Header } from './components/Header';
 import { InfographicModal } from './components/InfographicModal';
-import { LandUseSixCardsStrip } from './components/LandUseSixCardsStrip';
 import { TabDailyMatrix } from './components/TabDailyMatrix';
 import { TabDeepAnalytics } from './components/TabDeepAnalytics';
 import { TabKpi124 } from './components/TabKpi124';
@@ -44,23 +36,15 @@ import {
   type Top10MapDeepLinkPayload,
 } from './utils/tabScope';
 
-type OverviewAnalysisSection = 'monthly' | 'daily' | 'landuse' | 'raw';
-
-const OVERVIEW_ANALYSIS_TABS: {
-  id: OverviewAnalysisSection;
-  label: string;
-  icon: typeof CalendarDays;
-}[] = [
-  { id: 'monthly', label: 'แนวโน้มรายเดือน & รายปี', icon: CalendarDays },
-  { id: 'daily', label: 'รายวัน / สสก. 1–6', icon: Grid2x2 },
-  { id: 'landuse', label: 'เจาะลึกการใช้ที่ดิน', icon: Layers },
-  { id: 'raw', label: 'วิเคราะห์ FRP & ข้อมูลดิบ', icon: Table2 },
-];
+const TABS_WITH_GLOBAL_FILTER = new Set<ActiveTab>([
+  'overview',
+  'daily',
+  'landuse',
+  'analytics',
+]);
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>('overview');
-  const [overviewSection, setOverviewSection] =
-    useState<OverviewAnalysisSection>('monthly');
   const [sheetConfig, setSheetConfig] = useState<SheetConfig>(() =>
     loadSheetConfig()
   );
@@ -77,10 +61,10 @@ export default function App() {
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
 
-  // Tab 1 (แผนที่และภาพรวม) independent filter state
+  // Shared Global Filter Bar state for Tabs 1–4 (overview, daily, landuse, analytics)
   const [filters, setFilters] = useState<FilterState>(INITIAL_FILTER_STATE);
 
-  // Tab 3 (ตัวชี้วัด 1.2.4) independent SSK filter state (decoupled from Tab 1)
+  // Tab 6 (ตัวชี้วัด 1.2.4) independent SSK filter state
   const [kpiSskIds, setKpiSskIds] = useState<number[]>([]);
 
   const [infographicOpen, setInfographicOpen] = useState(false);
@@ -238,14 +222,6 @@ export default function App() {
     }));
   };
 
-  const handleSelectLandUseCardForMap = (code: string) => {
-    setFilters((prev) => ({
-      ...prev,
-      landUseCode: code,
-    }));
-    scrollToMap();
-  };
-
   const handleFilterToMap = (opts: {
     province?: string;
     landUseCode?: string;
@@ -269,7 +245,7 @@ export default function App() {
     scrollToMap();
   };
 
-  // Deep-link from Tab 2 ("ดูบนแผนที่พิกัด"): switch to Tab 1, select province & Range A dates, zoom map
+  // Deep-link from Tab 5 ("ดูบนแผนที่พิกัด"): switch to Tab 1, select province & Range A dates, zoom map
   const handleDeepLinkFromTop10 = useCallback(
     (payload: Top10MapDeepLinkPayload) => {
       setFilters(buildDeepLinkMapFilter(payload));
@@ -317,6 +293,8 @@ export default function App() {
     });
   }, []);
 
+  const showGlobalFilter = TABS_WITH_GLOBAL_FILTER.has(activeTab);
+
   return (
     <div
       data-print-mode={activeTab === 'kpi124' ? 'kpi124' : undefined}
@@ -362,8 +340,8 @@ export default function App() {
           </div>
         )}
 
-        {/* Global Filter Bar — ONLY shown on Tab 1 ("แผนที่และภาพรวม") so Tab 2 and Tab 3 have zero duplicate filters */}
-        {activeTab === 'overview' && (
+        {/* Shared Global Filter Bar — ONLY shown on Tabs 1–4 (hidden on Tab 5 Top 10 & Tab 6 KPI 1.2.4) */}
+        {showGlobalFilter && (
           <div ref={mapTopRef}>
             <GlobalFilterBar
               records={dataset.records}
@@ -388,7 +366,7 @@ export default function App() {
           </div>
         ) : (
           <>
-            {/* Tab 1: แผนที่และภาพรวม (Map + Overview + 6 Land-Use Cards + Trend Charts + Data Quality Audit) */}
+            {/* Tab 1: แผนที่และภาพรวม (Split-View Map + Overview + Monthly Trend Comparison) */}
             {activeTab === 'overview' && (
               <div className="space-y-5">
                 <TabOverviewMap
@@ -407,111 +385,46 @@ export default function App() {
                   onClearAreaSelection={handleClearAreaSelection}
                 />
 
-                {/* 6-Card Land-Use Summary Strip (A101, A999, A202, A203, O000, F000) */}
-                <LandUseSixCardsStrip
+                <TabMonthlyCompare
                   records={filteredRecords}
-                  activeLandUseCode={filters.landUseCode}
-                  onSelectLandUseForMap={handleSelectLandUseCardForMap}
-                />
-
-                {/* Integrated Trend & Analytical Views (all scoped 100% to GlobalFilterBar) */}
-                <section
-                  aria-label="กราฟแนวโน้มและข้อมูลวิเคราะห์เชิงลึก"
-                  data-testid="overview-analytics-section"
-                  className="space-y-3.5"
-                >
-                  <div className="doae-card p-3 sm:p-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
-                    <div>
-                      <h2 className="font-display text-sm sm:text-base font-bold text-[#183526]">
-                        กราฟแนวโน้มและตารางวิเคราะห์ตามตัวกรอง
-                      </h2>
-                      <p className="text-[11px] text-[#52606D]">
-                        ตัวเลขทุกส่วนสอดคล้องกับตัวกรองหลักด้านบน 100% ({filteredRecords.length.toLocaleString('th-TH')} จุด)
-                      </p>
-                    </div>
-                    <div
-                      role="tablist"
-                      aria-label="มุมมองกราฟและตารางวิเคราะห์"
-                      className="flex items-center gap-1.5 overflow-x-auto no-scrollbar"
-                    >
-                      {OVERVIEW_ANALYSIS_TABS.map((sub) => {
-                        const Icon = sub.icon;
-                        const active = overviewSection === sub.id;
-                        return (
-                          <button
-                            key={sub.id}
-                            type="button"
-                            role="tab"
-                            aria-selected={active}
-                            data-testid={`overview-subtab-${sub.id}`}
-                            onClick={() => setOverviewSection(sub.id)}
-                            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                              active
-                                ? 'bg-[#124E2A] text-white shadow-xs'
-                                : 'bg-[#F8FAF9] text-[#183526] border border-[#DCE5DF] hover:bg-[#EAF5EE]'
-                            }`}
-                          >
-                            <Icon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                            <span>{sub.label}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  {overviewSection === 'monthly' && (
-                    <TabMonthlyCompare
-                      records={filteredRecords}
-                      tabStatuses={dataset.tabStatuses}
-                    />
-                  )}
-
-                  {overviewSection === 'daily' && (
-                    <TabDailyMatrix
-                      records={filteredRecords}
-                      onInspectOnMap={(dateBE, sskId) =>
-                        handleFilterToMap({ dateBE, sskId })
-                      }
-                    />
-                  )}
-
-                  {overviewSection === 'landuse' && (
-                    <TabLandUse
-                      records={filteredRecords}
-                      hideKpiCards
-                      onFilterToMap={(opts) => handleFilterToMap(opts)}
-                    />
-                  )}
-
-                  {overviewSection === 'raw' && (
-                    <TabDeepAnalytics
-                      records={filteredRecords}
-                      duplicateCount={dataset.duplicateCount}
-                      strippedPiiColumns={dataset.strippedPiiColumns}
-                      hideLowConfidence={filters.hideLowConfidence}
-                      hiddenLowConfidenceCount={
-                        filters.hideLowConfidence ? lowConfidenceCountInScope : 0
-                      }
-                      hideAuditCard
-                      onFocusHotspotOnMap={handleFocusHotspotOnMap}
-                    />
-                  )}
-                </section>
-
-                {/* Full-width Data Quality Audit Card (always visible on Tab 1, synced to filteredRecords) */}
-                <DataQualityAuditCard
-                  records={filteredRecords}
-                  duplicateCount={dataset.duplicateCount}
-                  strippedPiiColumns={dataset.strippedPiiColumns}
-                  hideLowConfidence={filters.hideLowConfidence}
-                  hiddenLowConfidenceCount={
-                    filters.hideLowConfidence ? lowConfidenceCountInScope : 0
-                  }
+                  tabStatuses={dataset.tabStatuses}
                 />
               </div>
             )}
 
-            {/* Tab 2: Top 10 & เปรียบเทียบจังหวัด (Fully independent 3-control scope bar + Range A/B selector) */}
+            {/* Tab 2: รายวัน / สสก. */}
+            {activeTab === 'daily' && (
+              <TabDailyMatrix
+                records={filteredRecords}
+                onInspectOnMap={(dateBE, sskId) =>
+                  handleFilterToMap({ dateBE, sskId })
+                }
+              />
+            )}
+
+            {/* Tab 3: พื้นที่ / การใช้ที่ดิน (6 Land-Use Classes: A101, A999, A202, A203, O000, F000) */}
+            {activeTab === 'landuse' && (
+              <TabLandUse
+                records={filteredRecords}
+                onFilterToMap={(opts) => handleFilterToMap(opts)}
+              />
+            )}
+
+            {/* Tab 4: วิเคราะห์เชิงลึก (FRP + Full-Width Data Quality Audit with "?" + Raw Table, no village distance/radar) */}
+            {activeTab === 'analytics' && (
+              <TabDeepAnalytics
+                records={filteredRecords}
+                duplicateCount={dataset.duplicateCount}
+                strippedPiiColumns={dataset.strippedPiiColumns}
+                hideLowConfidence={filters.hideLowConfidence}
+                hiddenLowConfidenceCount={
+                  filters.hideLowConfidence ? lowConfidenceCountInScope : 0
+                }
+                onFocusHotspotOnMap={handleFocusHotspotOnMap}
+              />
+            )}
+
+            {/* Tab 5: Top 10 & เปรียบเทียบจังหวัด (Independent 3-control scope bar + Range A/B ThaiDatePicker) */}
             {activeTab === 'top10' && (
               <TabTop10Compare
                 records={dataset.records}
@@ -519,7 +432,7 @@ export default function App() {
               />
             )}
 
-            {/* Tab 3: ตัวชี้วัด 1.2.4 (กษจ./สกท.) (Uses only Tab 3's internal Round/YTD/SSK/Province controls) */}
+            {/* Tab 6: ตัวชี้วัด 1.2.4 (กษจ./สกท.) (Independent internal Round/YTD/SSK/Province controls) */}
             {activeTab === 'kpi124' && (
               <TabKpi124
                 records={dataset.records}

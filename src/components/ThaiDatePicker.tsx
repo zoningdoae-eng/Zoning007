@@ -1,0 +1,301 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Calendar, ChevronLeft, ChevronRight, X } from 'lucide-react';
+import { THAI_MONTH_NAMES_FULL } from '../utils/dateThai';
+import {
+  buildThaiCalendarGrid,
+  buildThaiYearOptionsBE,
+  formatThaiDateDisplayLabel,
+  getTodayDateBE,
+  isDateBEOutOfBounds,
+  parseDateBEParts,
+  shiftMonthBE,
+  THAI_WEEKDAY_SHORT,
+} from '../utils/thaiCalendar';
+import { dateBeToCe } from '../utils/top10Analytics';
+
+interface ThaiDatePickerProps {
+  id: string;
+  testId?: string;
+  valueBE: string; // YYYY-MM-DD (BE) or ''
+  minDateBE?: string;
+  maxDateBE?: string;
+  placeholder?: string;
+  allowClear?: boolean;
+  accent?: 'green' | 'amber';
+  ariaLabel?: string;
+  onChangeBE: (nextBE: string) => void;
+}
+
+export function ThaiDatePicker({
+  id,
+  testId,
+  valueBE,
+  minDateBE,
+  maxDateBE,
+  placeholder = 'เลือกวันที่ (พ.ศ.)',
+  allowClear = false,
+  accent = 'green',
+  ariaLabel,
+  onChangeBE,
+}: ThaiDatePickerProps) {
+  const [open, setOpen] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  const fallbackParts = useMemo(() => {
+    const parsedVal = parseDateBEParts(valueBE);
+    if (parsedVal) return parsedVal;
+    const parsedMax = maxDateBE ? parseDateBEParts(maxDateBE) : null;
+    if (parsedMax) return parsedMax;
+    const parsedToday = parseDateBEParts(getTodayDateBE());
+    return parsedToday ?? { yearBE: 2569, month: 1, day: 1 };
+  }, [valueBE, maxDateBE]);
+
+  const [viewYearBE, setViewYearBE] = useState<number>(fallbackParts.yearBE);
+  const [viewMonth, setViewMonth] = useState<number>(fallbackParts.month);
+
+  // Sync viewed calendar month whenever picker opens or external value changes
+  useEffect(() => {
+    if (open) {
+      setViewYearBE(fallbackParts.yearBE);
+      setViewMonth(fallbackParts.month);
+    }
+  }, [open, fallbackParts.yearBE, fallbackParts.month]);
+
+  // Close on outside click or Escape key
+  useEffect(() => {
+    if (!open) return;
+    const handleMouseDown = (e: MouseEvent) => {
+      if (
+        containerRef.current &&
+        !containerRef.current.contains(e.target as Node)
+      ) {
+        setOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleMouseDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleMouseDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [open]);
+
+  const calendarCells = useMemo(
+    () => buildThaiCalendarGrid(viewYearBE, viewMonth, minDateBE, maxDateBE),
+    [viewYearBE, viewMonth, minDateBE, maxDateBE]
+  );
+
+  const yearOptions = useMemo(
+    () => buildThaiYearOptionsBE(viewYearBE, minDateBE, maxDateBE),
+    [viewYearBE, minDateBE, maxDateBE]
+  );
+
+  const todayBE = useMemo(() => getTodayDateBE(), []);
+  const todayDisabled = isDateBEOutOfBounds(todayBE, minDateBE, maxDateBE);
+
+  const handleShiftMonth = (delta: number) => {
+    const shifted = shiftMonthBE(viewYearBE, viewMonth, delta);
+    setViewYearBE(shifted.yearBE);
+    setViewMonth(shifted.month);
+  };
+
+  const handleSelectDate = (dateBE: string) => {
+    onChangeBE(dateBE);
+    setOpen(false);
+  };
+
+  const displayLabel = formatThaiDateDisplayLabel(valueBE, placeholder);
+  const selectedDayBg =
+    accent === 'amber'
+      ? 'bg-[#EA580C] text-white font-bold shadow-xs'
+      : 'bg-[#124E2A] text-white font-bold shadow-xs';
+  const focusRingClass =
+    accent === 'amber'
+      ? 'focus:ring-[#EA580C]/25 focus:border-[#EA580C]'
+      : 'focus:ring-[#459E51]/30 focus:border-[#459E51]';
+
+  return (
+    <div ref={containerRef} className="relative">
+      <div className="relative flex items-center">
+        <button
+          id={id}
+          type="button"
+          data-testid={testId}
+          data-value-be={valueBE}
+          data-value-ce={dateBeToCe(valueBE)}
+          aria-label={ariaLabel}
+          aria-expanded={open}
+          aria-haspopup="dialog"
+          onClick={() => setOpen((o) => !o)}
+          className={`w-full h-9 pl-2.5 ${
+            allowClear && valueBE ? 'pr-14' : 'pr-8'
+          } rounded-lg border border-[#CBD5E1] bg-white hover:border-[#459E51] text-left text-xs font-semibold tabular-nums flex items-center justify-between gap-2 transition-colors focus:outline-none focus:ring-2 cursor-pointer ${focusRingClass} ${
+            valueBE ? 'text-[#183526]' : 'text-[#7B8794]'
+          }`}
+        >
+          <span className="truncate">{displayLabel}</span>
+          <Calendar
+            className={`w-3.5 h-3.5 shrink-0 absolute right-2.5 pointer-events-none ${
+              accent === 'amber' ? 'text-[#C2410C]' : 'text-[#347638]'
+            }`}
+            aria-hidden="true"
+          />
+        </button>
+
+        {allowClear && valueBE && (
+          <button
+            type="button"
+            aria-label="ล้างวันที่"
+            title="ล้างวันที่"
+            onClick={(e) => {
+              e.stopPropagation();
+              onChangeBE('');
+            }}
+            className="absolute right-7 inline-flex items-center justify-center w-5 h-5 rounded-md text-[#64748B] hover:text-[#B91C1C] hover:bg-[#FEE2E2]/70 transition-colors cursor-pointer"
+          >
+            <X className="w-3 h-3" aria-hidden="true" />
+          </button>
+        )}
+      </div>
+
+      {open && (
+        <div
+          role="dialog"
+          aria-label="ปฏิทินภาษาไทย พ.ศ."
+          data-testid={testId ? `${testId}-popover` : 'thai-date-picker-popover'}
+          className="absolute left-0 mt-1.5 z-50 w-[280px] max-w-[calc(100vw-2rem)] rounded-2xl bg-white border border-[#CFE2D5] shadow-xl p-3 space-y-2.5"
+        >
+          {/* Header: Prev Month | Month Select | Year (BE) Select | Next Month */}
+          <div className="flex items-center justify-between gap-1">
+            <button
+              type="button"
+              aria-label="เดือนก่อนหน้า"
+              onClick={() => handleShiftMonth(-1)}
+              className="w-7 h-7 rounded-lg border border-[#DCE5DF] bg-[#F8FAF9] hover:bg-[#EAF5EE] text-[#183526] inline-flex items-center justify-center shrink-0 cursor-pointer"
+            >
+              <ChevronLeft className="w-4 h-4" aria-hidden="true" />
+            </button>
+
+            <div className="flex items-center gap-1 min-w-0 flex-1 justify-center">
+              <select
+                aria-label="เลือกเดือน"
+                value={viewMonth}
+                onChange={(e) => setViewMonth(Number(e.target.value))}
+                className="h-7 px-1.5 rounded-lg border border-[#DCE5DF] bg-white text-[11.5px] font-bold text-[#183526] focus:outline-none focus:border-[#459E51] min-w-0"
+              >
+                {THAI_MONTH_NAMES_FULL.map((name, idx) => (
+                  <option key={name} value={idx + 1}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                aria-label="เลือกปี พ.ศ."
+                value={viewYearBE}
+                onChange={(e) => setViewYearBE(Number(e.target.value))}
+                className="h-7 px-1.5 rounded-lg border border-[#DCE5DF] bg-white text-[11.5px] font-bold text-[#124E2A] tabular-nums focus:outline-none focus:border-[#459E51] shrink-0"
+              >
+                {yearOptions.map((y) => (
+                  <option key={y} value={y}>
+                    พ.ศ. {y}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <button
+              type="button"
+              aria-label="เดือนถัดไป"
+              onClick={() => handleShiftMonth(1)}
+              className="w-7 h-7 rounded-lg border border-[#DCE5DF] bg-[#F8FAF9] hover:bg-[#EAF5EE] text-[#183526] inline-flex items-center justify-center shrink-0 cursor-pointer"
+            >
+              <ChevronRight className="w-4 h-4" aria-hidden="true" />
+            </button>
+          </div>
+
+          {/* Weekday Row (อา จ อ พ พฤ ศ ส) */}
+          <div className="grid grid-cols-7 gap-0.5 text-center">
+            {THAI_WEEKDAY_SHORT.map((wd, idx) => (
+              <div
+                key={wd}
+                className={`text-[10.5px] font-bold py-1 ${
+                  idx === 0 ? 'text-[#B91C1C]' : 'text-[#52606D]'
+                }`}
+              >
+                {wd}
+              </div>
+            ))}
+          </div>
+
+          {/* 42-cell Calendar Grid */}
+          <div className="grid grid-cols-7 gap-0.5">
+            {calendarCells.map((cell) => {
+              const isSelected = valueBE === cell.dateBE;
+              const isToday = todayBE === cell.dateBE;
+              return (
+                <button
+                  key={cell.dateBE}
+                  type="button"
+                  disabled={cell.isDisabled}
+                  data-date-be={cell.dateBE}
+                  onClick={() => handleSelectDate(cell.dateBE)}
+                  className={`h-8 rounded-lg text-xs tabular-nums transition-colors ${
+                    isSelected
+                      ? selectedDayBg
+                      : cell.isDisabled
+                        ? 'text-[#CBD5E1] cursor-not-allowed'
+                        : cell.inCurrentMonth
+                          ? isToday
+                            ? 'bg-[#EAF5EE] text-[#124E2A] font-bold border border-[#88C588] hover:bg-[#D8EDE0] cursor-pointer'
+                            : 'text-[#183526] font-medium hover:bg-[#EAF5EE] cursor-pointer'
+                          : 'text-[#94A3B8] hover:bg-[#F8FAF9] cursor-pointer'
+                  }`}
+                >
+                  {cell.day}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Footer Quick Actions */}
+          <div className="flex items-center justify-between pt-2 border-t border-[#EDF2EF] text-[11px]">
+            <button
+              type="button"
+              disabled={todayDisabled}
+              onClick={() => handleSelectDate(todayBE)}
+              className="font-semibold text-[#124E2A] hover:underline disabled:opacity-40 disabled:no-underline cursor-pointer"
+            >
+              วันนี้ ({formatThaiDateDisplayLabel(todayBE)})
+            </button>
+            {allowClear && valueBE ? (
+              <button
+                type="button"
+                onClick={() => {
+                  onChangeBE('');
+                  setOpen(false);
+                }}
+                className="font-semibold text-[#64748B] hover:text-[#B91C1C] cursor-pointer"
+              >
+                ล้างวันที่
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setOpen(false)}
+                className="font-semibold text-[#52606D] hover:text-[#183526] cursor-pointer"
+              >
+                ปิด
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
