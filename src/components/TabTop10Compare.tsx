@@ -30,8 +30,18 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { getLandUseColor } from '../constants/sskMap';
+import {
+  LAND_USE_CATALOG,
+  SSK_OFFICES,
+  getLandUseColor,
+} from '../constants/sskMap';
 import type { HotspotRecord } from '../types/hotspot';
+import {
+  filterTop10Records,
+  INITIAL_TOP10_SCOPE_FILTER,
+  type Top10MapDeepLinkPayload,
+  type Top10ScopeFilter,
+} from '../utils/tabScope';
 import {
   ALL_PROVINCES_THAI,
   buildCustomPeriodOption,
@@ -53,8 +63,7 @@ import { CustomDateRangeSelector } from './CustomDateRangeSelector';
 
 interface TabTop10CompareProps {
   records: HotspotRecord[];
-  scopeLabel: string;
-  onViewProvinceOnMap: (province: string) => void;
+  onViewProvinceOnMap: (payload: Top10MapDeepLinkPayload) => void;
 }
 
 function getRankBarColor(rank: number): string {
@@ -71,9 +80,19 @@ function getDeltaToneClass(diff: number, hasPrev: boolean): string {
 
 export function TabTop10Compare({
   records,
-  scopeLabel,
   onViewProvinceOnMap,
 }: TabTop10CompareProps) {
+  const [scopeFilter, setScopeFilter] = useState<Top10ScopeFilter>(
+    INITIAL_TOP10_SCOPE_FILTER
+  );
+
+  const scopeResult = useMemo(
+    () => filterTop10Records(records, scopeFilter),
+    [records, scopeFilter]
+  );
+  const { scopedRecords, lowConfidenceCount, scopeLabel, hasActiveScope } =
+    scopeResult;
+
   const [customRangeConfig, setCustomRangeConfig] =
     useState<CustomDateRangeConfig>(() => getDefaultCustomDateRanges(records));
   const customRangeInitializedRef = useRef<boolean>(records.length > 0);
@@ -97,19 +116,32 @@ export function TabTop10Compare({
   }, [records]);
 
   const activePeriod = useMemo(
-    () => buildCustomPeriodOption(records, customRangeConfig),
-    [records, customRangeConfig]
+    () => buildCustomPeriodOption(scopedRecords, customRangeConfig),
+    [scopedRecords, customRangeConfig]
   );
 
   const snapshot = useMemo(
-    () => computeTop10Snapshot(records, activePeriod, scopeLabel),
-    [records, activePeriod, scopeLabel]
+    () => computeTop10Snapshot(scopedRecords, activePeriod, scopeLabel),
+    [scopedRecords, activePeriod, scopeLabel]
   );
 
   const showCustomBColumns = snapshot.compareEnabled;
 
+  const handleToggleSsk = (sskId: number) => {
+    setScopeFilter((prev) => {
+      const exists = prev.sskIds.includes(sskId);
+      return {
+        ...prev,
+        sskIds: exists
+          ? prev.sskIds.filter((id) => id !== sskId)
+          : [...prev.sskIds, sskId].sort((a, b) => a - b),
+      };
+    });
+  };
+
   const handleApplyRangeAPreset = (preset: CustomRangeAPreset) => {
-    const { startA, endA } = computeQuickRangeA(records, preset);
+    const sourceForBounds = scopedRecords.length > 0 ? scopedRecords : records;
+    const { startA, endA } = computeQuickRangeA(sourceForBounds, preset);
     setCustomRangeConfig((prev) => ({
       ...prev,
       startA,
@@ -158,14 +190,15 @@ export function TabTop10Compare({
   const drilldown = useMemo(
     () =>
       selectedProvince
-        ? computeProvinceDrilldown(records, selectedProvince, snapshot)
+        ? computeProvinceDrilldown(scopedRecords, selectedProvince, snapshot)
         : null,
-    [records, selectedProvince, snapshot]
+    [scopedRecords, selectedProvince, snapshot]
   );
 
   const comparison = useMemo(
-    () => computeMultiProvinceComparison(records, compareProvinces, snapshot),
-    [records, compareProvinces, snapshot]
+    () =>
+      computeMultiProvinceComparison(scopedRecords, compareProvinces, snapshot),
+    [scopedRecords, compareProvinces, snapshot]
   );
 
   const handleOpenDrilldown = (province: string) => {
@@ -232,6 +265,133 @@ export function TabTop10Compare({
 
   return (
     <div className="space-y-4">
+      {/* 0. Independent Compact 3-Control Scope Filter Bar (Tab 2 Only — no duplicate time/province filter) */}
+      <section
+        aria-label="ตัวกรองขอบเขตข้อมูลสำหรับจัดอันดับ Top 10"
+        data-testid="top10-scope-filter-bar"
+        className="doae-card p-3.5 sm:p-4"
+      >
+        <div className="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-3">
+          {/* Control 1: SSK 1-6 multi-select */}
+          <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+            <span className="text-[11px] font-semibold text-[#52606D] mr-1 shrink-0">
+              เขต สสก. 1–6:
+            </span>
+            <button
+              type="button"
+              data-testid="top10-scope-ssk-all"
+              onClick={() =>
+                setScopeFilter((prev) => ({ ...prev, sskIds: [] }))
+              }
+              aria-pressed={scopeFilter.sskIds.length === 0}
+              className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                scopeFilter.sskIds.length === 0
+                  ? 'bg-[#124E2A] text-white shadow-xs'
+                  : 'bg-[#F8FAF9] text-[#183526] border border-[#DCE5DF] hover:bg-[#EAF5EE]'
+              }`}
+            >
+              ทุกเขต
+            </button>
+            {SSK_OFFICES.map((ssk) => {
+              const active = scopeFilter.sskIds.includes(ssk.id);
+              return (
+                <button
+                  key={ssk.id}
+                  type="button"
+                  data-testid={`top10-scope-ssk-${ssk.id}`}
+                  onClick={() => handleToggleSsk(ssk.id)}
+                  aria-pressed={active}
+                  title={ssk.name}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                    active
+                      ? 'bg-[#347638] text-white shadow-xs'
+                      : 'bg-white text-[#183526] border border-[#DCE5DF] hover:bg-[#EAF5EE]'
+                  }`}
+                >
+                  {ssk.shortName}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Controls 2 & 3: Land Use (6 types) + Hide Low Confidence + Reset */}
+          <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 min-w-0">
+            {/* Control 2: Land-use 6-class selector */}
+            <div className="flex items-center gap-1.5 min-w-0">
+              <label
+                htmlFor="top10-scope-landuse"
+                className="text-[11px] font-semibold text-[#52606D] whitespace-nowrap shrink-0"
+              >
+                การใช้ที่ดิน:
+              </label>
+              <select
+                id="top10-scope-landuse"
+                data-testid="top10-scope-landuse-select"
+                value={scopeFilter.landUseCode}
+                onChange={(e) =>
+                  setScopeFilter((prev) => ({
+                    ...prev,
+                    landUseCode: e.target.value,
+                  }))
+                }
+                className="h-8 px-2.5 rounded-lg border border-[#CBD5E1] bg-white text-xs font-semibold text-[#183526] focus:outline-none focus:ring-2 focus:ring-[#459E51]/30 focus:border-[#459E51] max-w-[220px]"
+              >
+                <option value="">ทั้งหมด (6 ประเภท)</option>
+                {LAND_USE_CATALOG.map((lu) => (
+                  <option key={lu.code} value={lu.code}>
+                    {lu.label} ({lu.code})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* Control 3: Hide Low Confidence Toggle */}
+            <label className="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg border border-[#DCE5DF] bg-[#F8FAF9] cursor-pointer select-none">
+              <input
+                type="checkbox"
+                data-testid="top10-scope-hide-low-toggle"
+                checked={scopeFilter.hideLowConfidence}
+                onChange={(e) =>
+                  setScopeFilter((prev) => ({
+                    ...prev,
+                    hideLowConfidence: e.target.checked,
+                  }))
+                }
+                className="w-3.5 h-3.5 accent-[#124E2A] rounded cursor-pointer"
+              />
+              <span className="text-xs font-semibold text-[#183526] whitespace-nowrap">
+                ซ่อนความเชื่อมั่นต่ำ (low)
+              </span>
+              <span className="text-[11px] font-medium text-[#52606D] tabular-nums whitespace-nowrap">
+                ({lowConfidenceCount.toLocaleString('th-TH')})
+              </span>
+            </label>
+
+            {/* Scope count & Reset */}
+            <div className="flex items-center gap-2 text-[11px] text-[#52606D] tabular-nums">
+              <span>
+                ขอบเขต:{' '}
+                <strong className="text-[#124E2A]">
+                  {scopedRecords.length.toLocaleString('th-TH')}
+                </strong>{' '}
+                จุด
+              </span>
+              {hasActiveScope && (
+                <button
+                  type="button"
+                  data-testid="top10-scope-reset-btn"
+                  onClick={() => setScopeFilter(INITIAL_TOP10_SCOPE_FILTER)}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#EAF5EE] hover:bg-[#D8EDE0] text-[#124E2A] font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                  <span>ล้างตัวกรอง</span>
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      </section>
+
       {/* 1. Custom A vs B Date Range & Executive Highlight Card */}
       <section className="doae-card p-4 sm:p-5 space-y-3.5">
         <div>
@@ -644,7 +804,16 @@ export function TabTop10Compare({
                 <button
                   type="button"
                   data-testid="top10-view-on-map-btn"
-                  onClick={() => onViewProvinceOnMap(drilldown.province)}
+                  onClick={() =>
+                    onViewProvinceOnMap({
+                      province: drilldown.province,
+                      startDate:
+                        activePeriod?.startBE || customRangeConfig.startA,
+                      endDate: activePeriod?.endBE || customRangeConfig.endA,
+                      landUseCode: scopeFilter.landUseCode,
+                      hideLowConfidence: scopeFilter.hideLowConfidence,
+                    })
+                  }
                   className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-[#124E2A] hover:bg-[#15532E] text-white shadow-xs transition-colors whitespace-nowrap cursor-pointer"
                 >
                   <MapPin className="w-3.5 h-3.5" aria-hidden="true" />

@@ -1,13 +1,6 @@
 export type DataSourceMode = 'live' | 'fallback';
 
-export type ActiveTab =
-  | 'overview'
-  | 'top10'
-  | 'daily'
-  | 'monthly'
-  | 'landuse'
-  | 'analytics'
-  | 'kpi124';
+export type ActiveTab = 'overview' | 'top10' | 'kpi124';
 
 export interface HotspotRecord {
   hotSpotId: string;

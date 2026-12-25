@@ -1,19 +1,27 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Info } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  CalendarDays,
+  Grid2x2,
+  Info,
+  Layers,
+  Table2,
+} from 'lucide-react';
 import { AdminSettingsModal } from './components/AdminSettingsModal';
+import { DataQualityAuditCard } from './components/DataQualityAuditCard';
 import { GlobalFilterBar } from './components/GlobalFilterBar';
 import { Header } from './components/Header';
 import { InfographicModal } from './components/InfographicModal';
+import { LandUseSixCardsStrip } from './components/LandUseSixCardsStrip';
 import { TabDailyMatrix } from './components/TabDailyMatrix';
 import { TabDeepAnalytics } from './components/TabDeepAnalytics';
 import { TabKpi124 } from './components/TabKpi124';
 import { TabLandUse } from './components/TabLandUse';
 import { TabMonthlyCompare } from './components/TabMonthlyCompare';
-import { TabTop10Compare } from './components/TabTop10Compare';
 import {
   TabOverviewMap,
   type BoundarySelection,
 } from './components/TabOverviewMap';
+import { TabTop10Compare } from './components/TabTop10Compare';
 import { SSK_OFFICES } from './constants/sskMap';
 import {
   fetchHotspotDataset,
@@ -31,9 +39,28 @@ import {
 } from './types/hotspot';
 import { filterHotspots, isLowConfidenceValue } from './utils/analytics';
 import { exportFilteredCsv, exportFilteredExcel } from './utils/exportData';
+import {
+  buildDeepLinkMapFilter,
+  type Top10MapDeepLinkPayload,
+} from './utils/tabScope';
+
+type OverviewAnalysisSection = 'monthly' | 'daily' | 'landuse' | 'raw';
+
+const OVERVIEW_ANALYSIS_TABS: {
+  id: OverviewAnalysisSection;
+  label: string;
+  icon: typeof CalendarDays;
+}[] = [
+  { id: 'monthly', label: 'แนวโน้มรายเดือน & รายปี', icon: CalendarDays },
+  { id: 'daily', label: 'รายวัน / สสก. 1–6', icon: Grid2x2 },
+  { id: 'landuse', label: 'เจาะลึกการใช้ที่ดิน', icon: Layers },
+  { id: 'raw', label: 'วิเคราะห์ FRP & ข้อมูลดิบ', icon: Table2 },
+];
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>('overview');
+  const [overviewSection, setOverviewSection] =
+    useState<OverviewAnalysisSection>('monthly');
   const [sheetConfig, setSheetConfig] = useState<SheetConfig>(() =>
     loadSheetConfig()
   );
@@ -49,7 +76,12 @@ export default function App() {
   });
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
+
+  // Tab 1 (แผนที่และภาพรวม) independent filter state
   const [filters, setFilters] = useState<FilterState>(INITIAL_FILTER_STATE);
+
+  // Tab 3 (ตัวชี้วัด 1.2.4) independent SSK filter state (decoupled from Tab 1)
+  const [kpiSskIds, setKpiSskIds] = useState<number[]>([]);
 
   const [infographicOpen, setInfographicOpen] = useState(false);
   const [adminModalOpen, setAdminModalOpen] = useState(false);
@@ -57,6 +89,8 @@ export default function App() {
 
   const [adminEmail, setAdminEmail] = useState<string | null>(null);
   const [isAuthorizedAdmin, setIsAuthorizedAdmin] = useState(false);
+
+  const mapTopRef = useRef<HTMLDivElement>(null);
 
   // Subscribe to Firebase Auth (no-op if VITE_FIREBASE_API_KEY not configured)
   useEffect(() => {
@@ -120,36 +154,6 @@ export default function App() {
     [preLowConfRecords, filters.hideLowConfidence]
   );
 
-  // KPI 1.2.4 compares FY 2569 vs FY 2570 across full date ranges, while respecting landUseCode & hideLowConfidence
-  const kpi124Records = useMemo(() => {
-    return dataset.records.filter((r) => {
-      if (filters.hideLowConfidence && isLowConfidenceValue(r.confidence)) {
-        return false;
-      }
-      if (filters.landUseCode && r.landUseCode !== filters.landUseCode) {
-        return false;
-      }
-      return true;
-    });
-  }, [dataset.records, filters.hideLowConfidence, filters.landUseCode]);
-
-  // Top 10 & Province Comparison connects to SSK, landUseCode, and hideLowConfidence while managing its own 4-level time periods
-  const top10Records = useMemo(() => {
-    return kpi124Records.filter((r) => {
-      if (filters.sskIds.length > 0 && !filters.sskIds.includes(r.sskId)) {
-        return false;
-      }
-      return true;
-    });
-  }, [kpi124Records, filters.sskIds]);
-
-  const top10ScopeLabel = useMemo(() => {
-    if (filters.sskIds.length === 0) return 'ทั้งประเทศ';
-    return filters.sskIds
-      .map((id) => SSK_OFFICES.find((s) => s.id === id)?.name ?? `สสก.${id}`)
-      .join(', ');
-  }, [filters.sskIds]);
-
   const filterSummaryText = useMemo(() => {
     const parts: string[] = [];
     if (filters.sskIds.length > 0) {
@@ -164,10 +168,23 @@ export default function App() {
     if (filters.amphoe) parts.push(`อ.${filters.amphoe}`);
     if (filters.yearBE) parts.push(`พ.ศ. ${filters.yearBE}`);
     if (filters.monthBE) parts.push(`เดือน ${filters.monthBE}`);
+    if (filters.startDate || filters.endDate) {
+      parts.push(`${filters.startDate || '...'} – ${filters.endDate || '...'}`);
+    }
     if (filters.landUseCode) parts.push(`การใช้ที่ดิน ${filters.landUseCode}`);
     if (filters.hideLowConfidence) parts.push('ซ่อนความเชื่อมั่นต่ำ (low)');
     return parts.join(' · ');
   }, [filters]);
+
+  const scrollToMap = useCallback(() => {
+    window.requestAnimationFrame(() => {
+      if (mapTopRef.current) {
+        mapTopRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      } else {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+    });
+  }, []);
 
   const handleSaveConfig = (next: SheetConfig) => {
     saveSheetConfig(next);
@@ -221,6 +238,14 @@ export default function App() {
     }));
   };
 
+  const handleSelectLandUseCardForMap = (code: string) => {
+    setFilters((prev) => ({
+      ...prev,
+      landUseCode: code,
+    }));
+    scrollToMap();
+  };
+
   const handleFilterToMap = (opts: {
     province?: string;
     landUseCode?: string;
@@ -241,11 +266,25 @@ export default function App() {
       sskIds: opts.sskId ? [opts.sskId] : prev.sskIds,
     }));
     setActiveTab('overview');
+    scrollToMap();
   };
+
+  // Deep-link from Tab 2 ("ดูบนแผนที่พิกัด"): switch to Tab 1, select province & Range A dates, zoom map
+  const handleDeepLinkFromTop10 = useCallback(
+    (payload: Top10MapDeepLinkPayload) => {
+      setFilters(buildDeepLinkMapFilter(payload));
+      setActiveTab('overview');
+      window.requestAnimationFrame(() => {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      });
+    },
+    []
+  );
 
   const handleFocusHotspotOnMap = (hotSpotId: string) => {
     setFocusedHotspotId(hotSpotId);
     setActiveTab('overview');
+    scrollToMap();
   };
 
   const handleSelectMapBoundary = useCallback((selection: BoundarySelection) => {
@@ -301,7 +340,7 @@ export default function App() {
       />
 
       {/* Main Content */}
-      <main className="flex-1 max-w-[1440px] w-full mx-auto px-3.5 sm:px-6 py-3.5 space-y-3.5">
+      <main className="flex-1 max-w-[1440px] w-full mx-auto px-3.5 sm:px-6 py-3.5 space-y-4">
         {loadError && (
           <div className="kpi124-hide-on-print p-4 rounded-2xl bg-red-50 border border-red-200 text-sm text-red-800">
             {loadError}
@@ -323,15 +362,19 @@ export default function App() {
           </div>
         )}
 
-        {/* Shared Global Filter Bar */}
-        <GlobalFilterBar
-          records={dataset.records}
-          filters={filters}
-          filteredCount={filteredRecords.length}
-          lowConfidenceCount={lowConfidenceCountInScope}
-          onChange={setFilters}
-          onReset={() => setFilters(INITIAL_FILTER_STATE)}
-        />
+        {/* Global Filter Bar — ONLY shown on Tab 1 ("แผนที่และภาพรวม") so Tab 2 and Tab 3 have zero duplicate filters */}
+        {activeTab === 'overview' && (
+          <div ref={mapTopRef}>
+            <GlobalFilterBar
+              records={dataset.records}
+              filters={filters}
+              filteredCount={filteredRecords.length}
+              lowConfidenceCount={lowConfidenceCountInScope}
+              onChange={setFilters}
+              onReset={() => setFilters(INITIAL_FILTER_STATE)}
+            />
+          </div>
+        )}
 
         {/* Loading Skeleton */}
         {isLoading && dataset.records.length === 0 ? (
@@ -345,84 +388,145 @@ export default function App() {
           </div>
         ) : (
           <>
+            {/* Tab 1: แผนที่และภาพรวม (Map + Overview + 6 Land-Use Cards + Trend Charts + Data Quality Audit) */}
             {activeTab === 'overview' && (
-              <TabOverviewMap
-                records={filteredRecords}
-                totalDatasetCount={dataset.records.length}
-                isActive={activeTab === 'overview'}
-                focusedHotspotId={focusedHotspotId}
-                lastSyncedAt={dataset.lastSyncedAt}
-                activeFilters={filters}
-                onClearFocusedHotspot={() => setFocusedHotspotId(null)}
-                onSelectBoundary={handleSelectMapBoundary}
-                onQuickFilterSsk={handleQuickFilterSsk}
-                onQuickFilterProvince={handleQuickFilterProvince}
-                onQuickFilterAmphoe={handleQuickFilterAmphoe}
-                onQuickFilterLandUse={handleQuickFilterLandUse}
-                onClearAreaSelection={handleClearAreaSelection}
-              />
+              <div className="space-y-5">
+                <TabOverviewMap
+                  records={filteredRecords}
+                  totalDatasetCount={dataset.records.length}
+                  isActive={activeTab === 'overview'}
+                  focusedHotspotId={focusedHotspotId}
+                  lastSyncedAt={dataset.lastSyncedAt}
+                  activeFilters={filters}
+                  onClearFocusedHotspot={() => setFocusedHotspotId(null)}
+                  onSelectBoundary={handleSelectMapBoundary}
+                  onQuickFilterSsk={handleQuickFilterSsk}
+                  onQuickFilterProvince={handleQuickFilterProvince}
+                  onQuickFilterAmphoe={handleQuickFilterAmphoe}
+                  onQuickFilterLandUse={handleQuickFilterLandUse}
+                  onClearAreaSelection={handleClearAreaSelection}
+                />
+
+                {/* 6-Card Land-Use Summary Strip (A101, A999, A202, A203, O000, F000) */}
+                <LandUseSixCardsStrip
+                  records={filteredRecords}
+                  activeLandUseCode={filters.landUseCode}
+                  onSelectLandUseForMap={handleSelectLandUseCardForMap}
+                />
+
+                {/* Integrated Trend & Analytical Views (all scoped 100% to GlobalFilterBar) */}
+                <section
+                  aria-label="กราฟแนวโน้มและข้อมูลวิเคราะห์เชิงลึก"
+                  data-testid="overview-analytics-section"
+                  className="space-y-3.5"
+                >
+                  <div className="doae-card p-3 sm:p-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+                    <div>
+                      <h2 className="font-display text-sm sm:text-base font-bold text-[#183526]">
+                        กราฟแนวโน้มและตารางวิเคราะห์ตามตัวกรอง
+                      </h2>
+                      <p className="text-[11px] text-[#52606D]">
+                        ตัวเลขทุกส่วนสอดคล้องกับตัวกรองหลักด้านบน 100% ({filteredRecords.length.toLocaleString('th-TH')} จุด)
+                      </p>
+                    </div>
+                    <div
+                      role="tablist"
+                      aria-label="มุมมองกราฟและตารางวิเคราะห์"
+                      className="flex items-center gap-1.5 overflow-x-auto no-scrollbar"
+                    >
+                      {OVERVIEW_ANALYSIS_TABS.map((sub) => {
+                        const Icon = sub.icon;
+                        const active = overviewSection === sub.id;
+                        return (
+                          <button
+                            key={sub.id}
+                            type="button"
+                            role="tab"
+                            aria-selected={active}
+                            data-testid={`overview-subtab-${sub.id}`}
+                            onClick={() => setOverviewSection(sub.id)}
+                            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                              active
+                                ? 'bg-[#124E2A] text-white shadow-xs'
+                                : 'bg-[#F8FAF9] text-[#183526] border border-[#DCE5DF] hover:bg-[#EAF5EE]'
+                            }`}
+                          >
+                            <Icon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                            <span>{sub.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {overviewSection === 'monthly' && (
+                    <TabMonthlyCompare
+                      records={filteredRecords}
+                      tabStatuses={dataset.tabStatuses}
+                    />
+                  )}
+
+                  {overviewSection === 'daily' && (
+                    <TabDailyMatrix
+                      records={filteredRecords}
+                      onInspectOnMap={(dateBE, sskId) =>
+                        handleFilterToMap({ dateBE, sskId })
+                      }
+                    />
+                  )}
+
+                  {overviewSection === 'landuse' && (
+                    <TabLandUse
+                      records={filteredRecords}
+                      hideKpiCards
+                      onFilterToMap={(opts) => handleFilterToMap(opts)}
+                    />
+                  )}
+
+                  {overviewSection === 'raw' && (
+                    <TabDeepAnalytics
+                      records={filteredRecords}
+                      duplicateCount={dataset.duplicateCount}
+                      strippedPiiColumns={dataset.strippedPiiColumns}
+                      hideLowConfidence={filters.hideLowConfidence}
+                      hiddenLowConfidenceCount={
+                        filters.hideLowConfidence ? lowConfidenceCountInScope : 0
+                      }
+                      hideAuditCard
+                      onFocusHotspotOnMap={handleFocusHotspotOnMap}
+                    />
+                  )}
+                </section>
+
+                {/* Full-width Data Quality Audit Card (always visible on Tab 1, synced to filteredRecords) */}
+                <DataQualityAuditCard
+                  records={filteredRecords}
+                  duplicateCount={dataset.duplicateCount}
+                  strippedPiiColumns={dataset.strippedPiiColumns}
+                  hideLowConfidence={filters.hideLowConfidence}
+                  hiddenLowConfidenceCount={
+                    filters.hideLowConfidence ? lowConfidenceCountInScope : 0
+                  }
+                />
+              </div>
             )}
 
+            {/* Tab 2: Top 10 & เปรียบเทียบจังหวัด (Fully independent 3-control scope bar + Range A/B selector) */}
             {activeTab === 'top10' && (
               <TabTop10Compare
-                records={top10Records}
-                scopeLabel={top10ScopeLabel}
-                onViewProvinceOnMap={(province) =>
-                  handleFilterToMap({ province })
-                }
+                records={dataset.records}
+                onViewProvinceOnMap={handleDeepLinkFromTop10}
               />
             )}
 
-            {activeTab === 'daily' && (
-              <TabDailyMatrix
-                records={filteredRecords}
-                onInspectOnMap={(dateBE, sskId) =>
-                  handleFilterToMap({ dateBE, sskId })
-                }
-              />
-            )}
-
-            {activeTab === 'monthly' && (
-              <TabMonthlyCompare
-                records={filteredRecords}
-                tabStatuses={dataset.tabStatuses}
-              />
-            )}
-
-            {activeTab === 'landuse' && (
-              <TabLandUse
-                records={filteredRecords}
-                onFilterToMap={(opts) => handleFilterToMap(opts)}
-              />
-            )}
-
-            {activeTab === 'analytics' && (
-              <TabDeepAnalytics
-                records={filteredRecords}
-                duplicateCount={dataset.duplicateCount}
-                strippedPiiColumns={dataset.strippedPiiColumns}
-                hideLowConfidence={filters.hideLowConfidence}
-                hiddenLowConfidenceCount={
-                  filters.hideLowConfidence ? lowConfidenceCountInScope : 0
-                }
-                onFocusHotspotOnMap={handleFocusHotspotOnMap}
-              />
-            )}
-
+            {/* Tab 3: ตัวชี้วัด 1.2.4 (กษจ./สกท.) (Uses only Tab 3's internal Round/YTD/SSK/Province controls) */}
             {activeTab === 'kpi124' && (
               <TabKpi124
-                records={kpi124Records}
-                selectedSskIds={filters.sskIds}
-                onChangeSskIds={(nextSskIds) =>
-                  setFilters((prev) => ({
-                    ...prev,
-                    sskIds: nextSskIds,
-                    province: '',
-                    amphoe: '',
-                  }))
-                }
-                hideLowConfidence={filters.hideLowConfidence}
-                landUseCode={filters.landUseCode}
+                records={dataset.records}
+                selectedSskIds={kpiSskIds}
+                onChangeSskIds={setKpiSskIds}
+                hideLowConfidence={false}
+                landUseCode=""
               />
             )}
           </>

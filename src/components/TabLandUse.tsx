@@ -21,10 +21,15 @@ import {
 
 interface TabLandUseProps {
   records: HotspotRecord[];
+  hideKpiCards?: boolean;
   onFilterToMap: (opts: { province?: string; landUseCode?: string; respArea?: string }) => void;
 }
 
-export function TabLandUse({ records, onFilterToMap }: TabLandUseProps) {
+export function TabLandUse({
+  records,
+  hideKpiCards = false,
+  onFilterToMap,
+}: TabLandUseProps) {
   const landUseBreakdown = useMemo(
     () => computeLandUseBreakdown(records),
     [records]
@@ -65,6 +70,7 @@ export function TabLandUse({ records, onFilterToMap }: TabLandUseProps) {
   return (
     <div className="space-y-5">
       {/* KPI Cards by Land-use Code (6 classes) */}
+      {!hideKpiCards && (
       <div
         data-testid="landuse-kpi-grid"
         className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3"
@@ -120,6 +126,7 @@ export function TabLandUse({ records, onFilterToMap }: TabLandUseProps) {
           );
         })}
       </div>
+      )}
 
       {/* Stacked Bar + Responsibility Summary */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
